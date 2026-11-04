@@ -4,9 +4,9 @@ import traceback
 from collections import defaultdict
 from datetime import datetime
 from typing import Tuple, Optional, List, Dict
+from pywikibot import Page, Category
 
 from c4de.sources.cleanup import EXTRA
-from pywikibot import Page, Category
 from c4de.sources.domain import Item, FullListData
 from c4de.sources.extract import extract_item, TEMPLATE_MAPPING
 from c4de.common import build_redirects, fix_redirects, log as _log
@@ -159,8 +159,8 @@ def load_appearances(site, log, canon_only=False, legends_only=False):
         pages = ["Canon", "Audiobook"]
     elif legends_only:
         pages = ["Legends", "Audiobook"]
+    i = 0
     for sp in [*pages, *other]:
-        i = 0
         collection_type = None
         p = Page(site, f"Wookieepedia:Appearances/{sp}")
         for line in p.get().splitlines():
@@ -173,16 +173,16 @@ def load_appearances(site, log, canon_only=False, legends_only=False):
             elif line and not line.startswith("=="):
                 if "/Header}}" in line or line.startswith("----"):
                     continue
-                x = re.search(r"[*#](.*?)( \(.*?\))?:(<!--.*?-->)? (.*?)$", line)
+                x = re.search(r"[*#](.*?)( \(.*?\))?: ?(<!--.*?-->)? (.*?)$", line)
                 if x:
                     i += 1
                     data.append({"index": i, "page": f"Appearances/{sp}", "date": x.group(1), "item": x.group(4),
                                  "canon": "Canon" in sp, "extra": sp in other, "audiobook": "Audiobook" in sp,
                                  "collectionType": collection_type})
                 else:
-                    print(f"{p.title()}: Cannot parse line: {line}")
+                    _log(f"{p.title()}: Cannot parse line: {line}")
         if log:
-            print(f"Loaded {i} appearances from Wookieepedia:Appearances/{sp}")
+            _log(f"Loaded {i} appearances from Wookieepedia:Appearances/{sp}")
 
     return data
 
@@ -212,9 +212,9 @@ def load_source_lists(site, log, include_web=True):
                     data.append({"index": i, "page": sp, "date": x.group("d"), "item": x.group("t"),
                                  "canon": None if "/" not in sp else "Canon" in sp})
                 else:
-                    print(f"{p.title()}: Cannot parse line: {line}")
+                    _log(f"{p.title()}: Cannot parse line: {line}")
         if log:
-            print(f"Loaded {i} sources from Wookieepedia:Sources/{sp}")
+            _log(f"Loaded {i} sources from Wookieepedia:Sources/{sp}")
     if not include_web:
         return data
 
@@ -232,9 +232,9 @@ def load_source_lists(site, log, include_web=True):
                     data.append({"index": i, "page": spx, "date": x.group("d"), "item": x.group("t") + (x.group("n") or ''),
                                  "alternate": x.group("a"), "int": x.group("i"), "official": x.group("d") == "OfficialSite"})
                 else:
-                    print(f"{p.title()}: Cannot parse line: {line}")
+                    _log(f"{p.title()}: Cannot parse line: {line}")
             if log:
-                print(f"Loaded {i} sources from Wookieepedia:Sources/{sp}")
+                _log(f"Loaded {i} sources from Wookieepedia:Sources/{sp}")
 
     db_pages = {"DB": "2011-09-13", "SWE": "2014-07-01", "Databank": "Current"}
     for template, date in db_pages.items():
@@ -249,9 +249,9 @@ def load_source_lists(site, log, include_web=True):
                 data.append({"index": 0, "page": f"Web/{template}", "date": "2006-04-01" if "DB|updates|401/" in x.group("t") else date,
                              "item": x.group("t"), "extraDate": x.group("d"), "ref": x.group("r"), "alternate": x.group('a')})
             else:
-                print(f"{p.title()}: Cannot parse line: {line}")
+                _log(f"{p.title()}: Cannot parse line: {line}")
         if log:
-            print(f"Loaded {i} sources from Wookieepedia:Sources/Web/{template}")
+            _log(f"Loaded {i} sources from Wookieepedia:Sources/Web/{template}")
 
     return data
 

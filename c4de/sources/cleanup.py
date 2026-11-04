@@ -6,6 +6,7 @@ from c4de.common import log_time
 from c4de.sources.infoboxer import handle_infobox_on_page
 
 
+WORK_HEADERS = ["Works", "Bibliography", "Discography", "Filmography", "Gameography", "Other works"]
 REPLACEMENTS = [
     ("Apearance", "Appearance"), ("Appearence", "Appearance"), ("Souces", "Sources"),  ("referneces", "references"),
     ("=Source=", "=Sources="), ("===Non-canonical appearances===\n*", "===Non-canon appearances===\n*"),
@@ -24,7 +25,7 @@ REPLACEMENTS = [
     ("{{C|Mentioned only}}", "{{Mo}}"), ("{{C|Cover only}}", "{{Co}}"), ("{{C|Hologram only}}", "{{Hologram}}"),
     ("{{C|Voice only}}", "{{Vo}}"), ("{{C|Pictured only}}", "{{Po}}"), ("{{C|Picture only}}", "{{Po}}"),
     ("{{InvalidCategory}}", ""), ("{{IntroMissingTitle}} ", ""), ("{{IntroMissingTitle}}\n", ""),
-    ("{{App|characters=", "{{App\n|characters="),
+    ("{{App|characters=", "{{App\n|characters="), ("{{MissingWorks}}", ""), ("{{WorksNeedReview}}", ""),
     ("<onlyinclude>\n{{Incomplete_app}}", "{{IncompleteApp}}\n<onlyinclude>"),
     ("<onlyinclude>\n{{IncompleteApp}}", "{{IncompleteApp}}\n<onlyinclude>"),
     ("{{C|non-canon|reprint=1}}", ""), ("{{Crawl|imo=1}}", "{{ImoCrawl}}"),
@@ -53,7 +54,7 @@ REPLACEMENTS = [
     ("''[[Star Wars: Star Destroyer Book and 3D Wood Model]]''", "''[[IncrediBuilds: Star Wars: Star Destroyer]]''"),
 ]
 
-EXTRA = r"\{+ ?(1st[A-z]*|[Cc]|V?[A-z][od]|[Bb]ts[Oo]nly|DLC|[Ll]n|[Cc]rp|[Uu]n|[Nn]c[ms]?||AD|[Aa]mbig|[Aa]dvert|[Oo]therlang|[Gg]ameVersion|[Mm]ap[Pp]oint|[Cc]osmetic|[Gg]amecameo|[Cc]odex|[Cc]irca|[Cc]orpse|[Rr]etcon|[Ff]lash(back)?|[Ii]?[Mm]o[Ff]lash|[Uu]nborn|[Gg]host|[Dd]el|[Hh]olo(cron|gram)|[Ii]mo|ID|[Rr]et|[Ss]im|[Vv]ideo|[Vv]ision|[Vv]oice|[Ww]reck|[Cc]utscene|[Ii]?m?o?[Cc]rawl) ?[|}]"
+EXTRA = r"\{+ ?(1st[A-z]*|[Cc]|V?[A-z][od]|[Bb]ts[Oo]nly|DLC|[Ll]n|[Cc]rp|[Uu]n|[Nn]c[ms]?|AD|[Aa]mbig|[Aa]dvert|[Oo]therlang|[Gg]ameVersion|[Ss]ilhouette|[Ss]imulation|[Mm]ap[Pp]oint|[Cc]osmetic|[Gg]amecameo|[Cc]odex|[Cc]irca|[Cc]orpse|[Rr]etc?o?n?|[Ff]lash(back)?|[Ii]?[Mm]o[Ff]lash|[Uu]nborn|[Gg]host|[Dd]el|[Hh]olo(cron|gram)|[Ii]mo|ID|[Rr]et|[Ss]im|[Vv]ideo|[Vv]ision|[Vv]oice|[Ww]reck|[Cc]utscene|[Ii]?m?o?[Cc]rawl) ?[|}]"
 
 
 def clean_references(before):
@@ -174,6 +175,13 @@ def initial_cleanup(target: Page, all_infoboxes, before: str=None, infobox_log=T
     before = re.sub(r"(\n===?.*?)<ref name=.*?(/>|</ref>)(.*?==+) ?\n", "\\1\\3\n", before)
     if "<references" in before.lower():
         before = re.sub(r"<[Rr]efe?rences ?/ ?>", "{{Reflist}}", before)
+
+    before = re.sub(r"== ?'*Star Wars'* ([Ff]ilmography|[Bb]ibliography|[Dd]iscography|[Gg]ameography|[Ww]orks?) ?==", "==\\1==", before)
+    if "{{Top|rwp" in before and "==Sources==" in before and "{{Prettytable" not in before:
+        for k in WORK_HEADERS:
+             if f"=={k.lower()}==" not in before.lower():
+                if not any(s != k and f"=={s.lower()}==" in before.lower() for s in WORK_HEADERS):
+                    before = before.replace("==Sources==", f"=={k}==")
 
     # converting HTML dashes to the characters for ease of parsing
     while re.search(r"\[\[(?!File:)([^\[\]{}\n]+?)&[mn]dash;([^\[\]{}\n]+?)]]", before):

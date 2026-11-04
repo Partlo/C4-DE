@@ -282,6 +282,8 @@ def parse_infobox(text: str, all_infoboxes: dict) -> Tuple[dict, List[str], List
 def restore_references(line, replacements):
     for k, v in replacements.items():
         line = line.replace(k, v)
+    if line.count("<ref") > 1:
+        line = re.sub(r"((<ref name=\".*?\")>.*?</ref>.*?)\2>.*?</ref>", "\\1\\2 />", line)
     return line
 
 
@@ -296,6 +298,29 @@ def extract_date(text):
         date_str = re.sub(r"^.*?([A-Za-z]+ [0-9]*?) ?( ?&[mn]dash; ?[A-Za-z]+( [0-9]+))?,? ([0-9]{4}).*", "\\1, \\4",
                           date_str)
     return date_str
+
+
+def format_birth_death_field(v):
+    x = re.search(r"(\[*[A-z]+]*( [0-9][0-9]?]*)?,? \[\[[12][0-9][0-9][0-9]s?(#[0-9]+?)?\|.*?]])", v)
+    if not x:
+        x = re.search(r"(\[*[A-z]+]*( [0-9][0-9]?]*)?,? \[*[12][0-9][0-9][0-9]s?]?]?)", v)
+    if not x:
+        x = re.search(r"(\[*[A-z]+]* [0-9][0-9]?]*)", v)
+    if x:
+        d = x.group(1)
+        v = v.replace(d, "<DATE>")
+        y = re.search(r"(<DATE>,?(\[ref[0-9]*])?) (in )?(.*?)$", v)
+        if y and y.group(4):
+            if "[ref" in y.group(4) and "[ref" not in y.group(1):
+                z = re.search(r"(\[ref[0-9]*])", y.group(4))
+                v = d + z.group(1) + "<br />" + y.group(4)
+            elif "<ref" in y.group(4) and "<ref" not in y.group(1):
+                z = re.search(r"(<ref name.*?(</ref>|/>))", y.group(4))
+                v = d + z.group(1) + "<br />" + y.group(4)
+            else:
+                v = d + (y.group(2) or '') + "<br />" + y.group(4)
+        v = v.replace("<DATE>", d)
+    return v
 
 
 REMAP = {
@@ -363,6 +388,8 @@ def handle_infobox_on_page(text, page: Page, all_infoboxes, template: str = None
         if not v or v == "new":
             if f == "title":
                 v = data.get("name") or page.title()
+            elif f == "listedpronouns":
+                v = "<!--Only include pronouns if they have been explicitly specified by the individual to which this article pertains.-->"
             if f in REMAP.keys():
                 v = data.get(REMAP[f]) or v
             if f in REMAP.values() and not v:
@@ -375,6 +402,8 @@ def handle_infobox_on_page(text, page: Page, all_infoboxes, template: str = None
             elif f in infobox.groups and any(data.get(i) for i in infobox.groups[f] if i != f):
                 continue
             data[f] = v
+        elif found == "Person" and (f == "birth" or f == "death"):
+            data[f] = format_birth_death_field(v)
 
     if data.get("published in") and "release date" in data and not data["release date"] and not iu_media:
         p = re.search(r"\[\[(.*?)(\|.*?)?]]", data["published in"])
@@ -424,4 +453,4 @@ def handle_infobox_on_page(text, page: Page, all_infoboxes, template: str = None
         print(f"Found changes for {found} infobox")
         showDiff(original_text.replace("\n}}", "}}").replace("{{" + original, "{{" + found), new_text.replace("\n}}", "}}"))
         print("End")
-    return "\n".join([*pre, *new_infobox, *post]), found if found else None, original
+    return "\n".join([*pre, *new_infobox, "<INFOBOX-END>", *post]), found if found else None, original

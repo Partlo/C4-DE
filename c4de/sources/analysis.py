@@ -2,6 +2,7 @@ import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 
+from c4de.sources.works import handle_combined_works
 from pywikibot import Page
 from typing import List, Tuple, Union, Dict, Optional
 
@@ -9,7 +10,7 @@ from c4de.common import is_redirect, log_time
 from c4de.dates import convert_date_str
 from c4de.sources.determine import determine_id_for_item
 from c4de.sources.domain import Item, ItemId, FullListData, PageComponents, AnalysisResults, SectionItemIds, \
-    FinishedSection, NewComponents, UnknownItems
+    FinishedSection, NewComponents, UnknownItems, FinishedWorks
 from c4de.sources.engine import AUDIOBOOK_MAPPING, LIST_AT_START, LIST_AT_END
 from c4de.sources.expansion import handle_expansion
 from c4de.sources.external import is_external_link, prepare_basic_url, prepare_official_link, is_official_link, \
@@ -297,26 +298,34 @@ def analyze_section_results(target: Page, results: PageComponents, appearances: 
     unknown_apps, unknown_src = [], []
     now = datetime.now()
     new_src = build_item_ids_for_section(
-        target, results.real, results.media, "Sources", results.src.items, sources, appearances, remap,
-        unknown_src, results.canon, results.non_canon, results.infobox, collapse_audiobooks, log)
+        target, results, "Sources", results.src.items, sources, appearances, remap,
+        unknown_src, results.infobox, collapse_audiobooks, log)
     new_ncs = build_item_ids_for_section(
-        target, results.real, results.media, "Non-canon sources", results.ncs.items, sources, appearances, remap,
-        unknown_src, results.canon, results.non_canon, results.infobox, collapse_audiobooks, log)
+        target, results, "Non-canon sources", results.ncs.items, sources, appearances, remap,
+        unknown_src, results.infobox, collapse_audiobooks, log)
     new_apps = build_item_ids_for_section(
-        target, results.real, results.media, "Appearances", results.apps.items, appearances, sources, remap,
-        unknown_apps, results.canon, results.non_canon, results.infobox, collapse_audiobooks, log)
+        target, results, "Appearances", results.apps.items, appearances, sources, remap,
+        unknown_apps, results.infobox, collapse_audiobooks, log)
     new_nca = build_item_ids_for_section(
-        target, results.real, results.media, "Non-canon appearances", results.nca.items, appearances, sources, remap,
-        unknown_apps, results.canon, results.non_canon, results.infobox, collapse_audiobooks, log)
+        target, results, "Non-canon appearances", results.nca.items, appearances, sources, remap,
+        unknown_apps, results.infobox, collapse_audiobooks, log)
     new_col = build_item_ids_for_section(
-        target, results.real, results.media, "Collections", results.collections.items, sources, appearances, remap,
-        unknown_src, results.canon, results.non_canon, results.infobox, collapse_audiobooks, log)
+        target, results, "Collections", results.collections.items, sources, appearances, remap,
+        unknown_src, results.infobox, collapse_audiobooks, log)
+    works = build_item_ids_for_works(target, results, appearances, sources, remap, log)
     log_time("item IDs", now)
+
+    handle_combined_works(works)
+    if works and works.num_items() > 0 and not new_src.found:
+        for sx in [works.top_level, works.biblio, works.disco, works.films, works.games, works.other]:
+            # for o in sx.found:
+            #     print(o.current.columns.values(), o.current.original)
+            new_src.found += [o for o in sx.found if not any("uncredited" in v.lower() for k, (_, v, _) in o.current.columns.items())]
 
     handle_non_canon_items(results, new_apps, new_nca, new_src, new_ncs, log)
 
     results.links.items = [*new_apps.links, *new_nca.links, *new_src.links, *new_ncs.links, *results.links.items]
-    new_links, unknown_links, wrong = build_new_external_links(
+    finished_links, unknown_links, wrong = build_new_external_links(
         target, results, results.links.items, sources, appearances, remap, results.canon, log)
     if wrong:
         if log:
@@ -338,28 +347,55 @@ def analyze_section_results(target: Page, results: PageComponents, appearances: 
     targets = [t.current.target for t in [
         *new_apps.found, *new_src.found, *(new_nca.found if new_nca else []), *(new_ncs.found if new_ncs else [])
     ] if t.current.target and not t.master.is_reprint]
-    new_apps, final_apps = build_new_section(
+    finished_apps, final_apps = build_new_section(
         "==Appearances==", new_apps, results, results.app_mode, include_date, log,
         use_index, mismatch, both_continuities, unknown_final, targets, collapse_audiobooks)
-    new_nca, final_nca = build_new_section(
+    finished_nca, final_nca = build_new_section(
         "===Non-canon appearances===", new_nca, results, BY_DATE, True, log,
         use_index, mismatch, both_continuities, unknown_final, targets, collapse_audiobooks)
-    new_src, final_sources = build_new_section(
+    finished_src, final_sources = build_new_section(
         "==Sources==", new_src, results, BY_DATE, True, log,
         use_index, mismatch, both_continuities, unknown_final, targets, collapse_audiobooks)
-    new_ncs, final_ncs = build_new_section(
+    finished_ncs, final_ncs = build_new_section(
         "===Non-canon sources===", new_ncs, results, BY_DATE, True, log,
         use_index, mismatch, both_continuities, unknown_final, targets, collapse_audiobooks)
-    new_col, final_col = build_new_section(
+    finished_col, final_col = build_new_section(
         "===Collected in===", new_col, results, BY_DATE, True, log,
         use_index, mismatch, both_continuities, unknown_final, targets, collapse_audiobooks)
 
     reprints = prepare_reprints(appearances, sources, [*final_apps, *final_ncs, *final_ncs, *final_sources])
     analysis = AnalysisResults(final_apps, final_nca, final_sources, final_ncs, results.canon, abridged, mismatch, reprints)
-    components = NewComponents(new_apps, new_nca, new_src, new_ncs, new_links, new_col, results.get_navs())
+    components = NewComponents(finished_apps, finished_nca, finished_src, finished_ncs, finished_links, finished_col, results.get_navs(), works)
     unknown = UnknownItems(unknown_apps, unknown_src, unknown_final, unknown_links)
     log_time("build", now)
     return components, unknown, analysis
+
+
+def build_item_ids_for_works(target: Page, results: PageComponents, appearances: FullListData,
+                             sources: FullListData, remap: dict, log):
+    if not results.person:
+        return None
+
+    top_level = build_item_ids_for_section(
+        target, results, "Works", results.top_works.items, sources, appearances, remap,
+        [], results.infobox, False, log)
+    biblio = build_item_ids_for_section(
+        target, results, "Bibliography", results.biblio.items, sources, appearances, remap,
+        [], results.infobox, False, log)
+    disco = build_item_ids_for_section(
+        target, results, "Discography", results.disco.items, sources, appearances, remap,
+        [], results.infobox, False, log)
+    films = build_item_ids_for_section(
+        target, results, "Filmography", results.films.items, sources, appearances, remap,
+        [], results.infobox, False, log)
+    games = build_item_ids_for_section(
+        target, results, "Gameography", results.games.items, sources, appearances, remap,
+        [], results.infobox, False, log)
+    other = build_item_ids_for_section(
+        target, results, "Other works", results.other.items, sources, appearances, remap,
+        [], results.infobox, False, log)
+
+    return FinishedWorks(top_level, biblio, disco, films, games, other)
 
 
 def prepare_reprints(appearances: FullListData, sources: FullListData, items: List[ItemId]):
@@ -395,11 +431,11 @@ def handle_group_item(d: ItemId, o: Item, is_sources):
 
 
 def handle_item_result(d: ItemId, o: Item, name, is_appearances, is_sources, is_nc_section, infobox, page: Page,
-                       real: bool, media: bool, data: FullListData, other: FullListData, unknown, collapse_audiobooks):
-    if o.mode != "Toys" and (is_official_product_page(o, real) or is_external_link(d, o, unknown)):
+                       results: PageComponents, data: FullListData, other: FullListData, unknown, collapse_audiobooks):
+    if o.mode != "Toys" and (is_official_product_page(o, results.real) or is_external_link(d, o, unknown, results.person)):
         if d:
             o.master_text = d.master.original
-        if not (not real and o.template == "SW" and o.url and o.url.startswith("films/")):
+        if not (not results.real and o.template == "SW" and o.url and o.url.startswith("films/")):
             return "links"
         return ""
     elif d and name == "Collections":
@@ -415,7 +451,7 @@ def handle_item_result(d: ItemId, o: Item, name, is_appearances, is_sources, is_
     elif d and name == "Appearances" and d.master.master_page == "Appearances/Collections" and d.master.has_content:
         return "wrong"
 
-    if d and not real:
+    if d and not results.real:
         if d.master.is_audiobook and not d.master.is_abridged and not d.master.german_ad and collapse_audiobooks:
             return ""  # ignore audiobooks
 
@@ -444,12 +480,12 @@ def handle_item_result(d: ItemId, o: Item, name, is_appearances, is_sources, is_
                             d.current.extra += " {{Nc}}"
                 return "non_canon"
 
-    if media and o.is_hyperspace_reprint():
+    if results.media and o.is_hyperspace_reprint():
         return "links"
-    elif media and d and d.master.master_page == "Web/Repost":
+    elif results.media and d and d.master.master_page == "Web/Repost":
         return "links"
     elif d and d.master.master_page in ["Web/Target", "Web/Publisher"]:
-        if not (not real and o.template == "SW" and o.url and o.url.startswith("films/")):
+        if not (not results.real and o.template == "SW" and o.url and o.url.startswith("films/")):
             return "links"
         return ""
 
@@ -465,9 +501,9 @@ def handle_item_result(d: ItemId, o: Item, name, is_appearances, is_sources, is_
         return "unknown"
 
 
-def build_item_ids_for_section(page: Page, real, media, name, original: List[Item], data: FullListData,
-                               other: FullListData, remap: dict, unknown: List[Union[str, Item]], canon: bool,
-                               page_is_nc: bool, infobox: str, collapse_audiobooks=True, log=True) -> SectionItemIds:
+def build_item_ids_for_section(page: Page, results: PageComponents, name, original: List[Item], data: FullListData,
+                               other: FullListData, remap: dict, unknown: List[Union[str, Item]],
+                               infobox: str, collapse_audiobooks=True, log=True) -> SectionItemIds:
 
     found, wrong, links, non_canon = [], [], [], []
     group_items, wrong_group_items = _cards(), _cards()
@@ -478,7 +514,7 @@ def build_item_ids_for_section(page: Page, real, media, name, original: List[Ite
     other_extra = 0
     is_sources = name and "appearance" not in name.lower()
     is_appearances = name and "appearance" in name.lower()
-    is_nc_section = (name and name.startswith("Non-canon")) or page_is_nc
+    is_nc_section = (name and name.startswith("Non-canon")) or results.non_canon
     already = set(o.target for o in original if o.target)
     for i, o in enumerate(original):
         o.index = i
@@ -486,7 +522,7 @@ def build_item_ids_for_section(page: Page, real, media, name, original: List[Ite
             links.append(o)
             continue
 
-        d = determine_id_for_item(o, page, data.unique, data.urls, data.target, other.unique, other.urls, other.target, remap, canon, log)
+        d = determine_id_for_item(o, page, data.unique, data.urls, data.target, other.unique, other.urls, other.target, remap, results.canon, log)
         if not d and o.parent:
             p = Page(page.site, o.parent)
             if "[[w:c:" in o.original.lower() or "[[:w:c:" in o.original.lower():
@@ -495,7 +531,7 @@ def build_item_ids_for_section(page: Page, real, media, name, original: List[Ite
                 if log:
                     print(f"Followed redirect {o.parent} to {p.getRedirectTarget().title()}")
                 o.parent = p.getRedirectTarget().title().split('#', 1)[0]
-                d = determine_id_for_item(o, page, data.unique, data.urls, data.target, other.unique, other.urls, other.target, remap, canon, log)
+                d = determine_id_for_item(o, page, data.unique, data.urls, data.target, other.unique, other.urls, other.target, remap, results.canon, log)
 
         if d and name == "Appearances" and o.template == "SWIA":
             d.from_other_data = True
@@ -510,7 +546,7 @@ def build_item_ids_for_section(page: Page, real, media, name, original: List[Ite
             continue
 
         if d:
-            d.fix_fc_date(canon)
+            d.fix_fc_date(results.canon)
         if d and (o.is_card_or_mini() or o.template == FC):
             if is_sources or (is_appearances and "scenario" in o.original):
                 handle_card_item(d, o, group_items, found, extra)
@@ -526,8 +562,8 @@ def build_item_ids_for_section(page: Page, real, media, name, original: List[Ite
                 wrong_group_items[key].append(d)
             continue
 
-        decision = handle_item_result(d, o, name, is_appearances, is_sources, is_nc_section, infobox, page, real,
-                                      media, data, other, unknown, collapse_audiobooks)
+        decision = handle_item_result(d, o, name, is_appearances, is_sources, is_nc_section, infobox, page, results,
+                                      data, other, unknown, collapse_audiobooks)
         if decision == "found":
             found.append(d)
         elif decision == "wrong":
@@ -553,17 +589,17 @@ def build_item_ids_for_section(page: Page, real, media, name, original: List[Ite
 
             unknown.append(o)
             o.unknown = True
-            if save and not real and not is_nc_section and "star wars: visions" in o.original.lower():
+            if save and not results.real and not is_nc_section and "star wars: visions" in o.original.lower():
                 non_canon.append(ItemId(o, o, False))
             elif save:
                 found.append(ItemId(o, o, False))
-            elif real:
+            elif results.real:
                 found.append(ItemId(o, o, False))
 
     group_ids, wrong_group_ids = {}, {}
     if not name.startswith("File:"):
-        handle_groups(group_items, data, other, found, group_ids, extra, unknown, canon)
-        handle_groups(wrong_group_items, data, other, wrong, wrong_group_ids, extra, unknown, canon)
+        handle_groups(group_items, data, other, found, group_ids, extra, unknown, results.canon)
+        handle_groups(wrong_group_items, data, other, wrong, wrong_group_ids, extra, unknown, results.canon)
 
     found += list(extra.values())
     if any_expanded:
@@ -756,6 +792,9 @@ def build_new_external_links(page: Page, results: PageComponents, original: List
     wrong = []
     has_publisher = False
     for i, o in enumerate(original):
+        if "|date=" in o.original and not o.date:
+            dx = re.search("\|date=(.*?)(\|.*?)?}}", o.original)
+            o.date = dx.group(1) if dx else o.date
         if o.mode == "Basic":
             t, zx = prepare_basic_url(o)
             unknown.append(zx.replace("*", ""))
@@ -788,12 +827,12 @@ def build_new_external_links(page: Page, results: PageComponents, original: List
             o.date = d.master.date
         elif not d and o.original_date:
             o.date = o.original_date
-        elif not d and o.template not in ["Amazon"]:
+        elif not d and o.template not in ["Amazon", "PenguinRandomHouse"]:
             x = re.search(r"(20[0-9][0-9])[/-]?([0-9][0-9]?)([/-]?([0-9][0-9]?))?", re.sub(r"\|archivedate=[0-9]+(?=(\||}}))", "", o.original))
             if x:
                 o.date = x.group(1) + "-" + str.zfill(x.group(2), 2) + "-" + str.zfill(x.group(4) or "XX", 2)
 
-        is_external_link(d, o, [])
+        is_external_link(d, o, [], results.person)
         wrong_or_publisher = determine_if_wrong(page, o, d, results.real, results.media)
         if wrong_or_publisher == WRONG:
             wrong.append(d if d else ItemId(o, o, True, False))
@@ -840,9 +879,9 @@ def build_new_external_links(page: Page, results: PageComponents, original: List
     if commercial and should_remove_commercial(page, results, data, other, has_publisher):
         found = [(a, b, c) for a, b, c in found if c not in commercial]
 
-    finished = sorted(found, key=lambda a: determine_link_order(a[0], a[1], a[2].replace("}}", "").replace("|", " |") if a[2] else a[2]))
-    # for a in finished:
-    #     print(determine_link_order(a[0], a[1], a[2].replace("}}", "").replace("|", " |") if a[2] else a[2]), a[1].original)
+    finished = sorted(found, key=lambda a: determine_link_order(a[0], a[1], a[2].replace("}}", "").replace("|", " |") if a[2] else a[2], results.media))
+    for a in finished:
+        print(determine_link_order(a[0], a[1], a[2].replace("}}", "").replace("|", " |") if a[2] else a[2], results.media), results.person, a[1].template, a[1].url, a[1].original)
 
     return FinishedSection("==External links==", len(finished), "\n".join(f[2].strip() for f in finished)), unknown, wrong
 
@@ -893,7 +932,7 @@ def build_new_section(name, section: SectionItemIds, results: PageComponents, mo
                 continue
             # TODO: handle multi-issue reprints
             flag = build_flags(o, sl, section.name, person=results.person)
-            d = build_date_text(o, include_date).replace("E -->", " -->")
+            d = build_date_text(o, include_date).replace("E -->", " -->").replace("M -->", " -->").replace("S -->", " -->")
             zt = o.current.original if o.use_original_text else o.master.original
             if o.master.issue2:
                 p2 = o.master.parent.replace(f" {o.master.issue}", f" {o.master.issue2}")
@@ -929,14 +968,14 @@ def build_new_section(name, section: SectionItemIds, results: PageComponents, mo
             print(f"Replacing reprint of {o.master.target} with original version")
             itext = build_item_text(ItemId(o.current, o.master.original_printing, False),
                                     d, sl, final_without_extra, final_items, section.name,
-                                    collapse_audiobooks, section.mark_as_non_canon, results.person, results.unlicensed, log)
+                                    collapse_audiobooks, section.mark_as_non_canon, results.real, results.person, results.unlicensed, log)
         else:
             if o.master.is_reprint and not results.real and o.master.has_content:
                 print(f"Including content reprint version of {o.master.target}")
             elif o.master.is_reprint and not results.real:
                 print(f"Unexpected state: {o.master.target} reprint with template {o.master.template} and parent {o.master.parent} but no original-printing")
             itext = build_item_text(o, d, sl, final_without_extra, final_items, section.name,
-                                    collapse_audiobooks, section.mark_as_non_canon, results.person, results.unlicensed, log)
+                                    collapse_audiobooks, section.mark_as_non_canon, results.real, results.person, results.unlicensed, log)
         if itext:
             if results.media and o.master.collection_type == "individual" and "{{SeriesListing" in itext:
                 itext = re.sub(r"\{\{SeriesListing.*?}} ?", "", itext)
@@ -1057,9 +1096,13 @@ def build_flags(o: ItemId, sl, section_name, is_file=False, person=False):
             return ""
         elif "{{c|cut}}" in (o.current.extra or "").lower():
             return ""
-        elif o.master.collection_type and (person or "{{crawl" in (o.current.extra or "").lower()):
+        elif o.master.is_collection() and (person or "{{crawl" in (o.current.extra or "").lower()):
             return ""
         elif "Weekly" in o.master.target and re.search("(Wars|Back|Jedi) Weekly [0-9]+", o.master.target):
+            return ""
+        elif person and o.master.template in ("YJA", "All-Stars") and " / " in o.master.original:
+            return ""
+        elif person and o.master.is_reprint:
             return ""
         else:
             return f"{{{{SeriesListing{sl}}}}} "
@@ -1070,7 +1113,7 @@ def build_flags(o: ItemId, sl, section_name, is_file=False, person=False):
 
 
 def build_item_text(o: ItemId, d: str, sl: str, final_without_extra: list, final_items: List[ItemId],
-                    section_name, collapse_audiobooks: bool, nc: str, person: bool, unlicensed: bool,
+                    section_name, collapse_audiobooks: bool, nc: str, real: bool, person: bool, unlicensed: bool,
                     log: bool, is_file=False, skip_parent=False):
     zt = o.current.original if o.use_original_text else o.master.original
     if not zt.strip():
@@ -1109,29 +1152,11 @@ def build_item_text(o: ItemId, d: str, sl: str, final_without_extra: list, final
         return None
     else:
         e = " " + re.sub(r"<!--( ?Unknown ?|[ 0-9/X-]+)-->", "", o.current.extra).strip()
-        if not collapse_audiobooks:
-            e = e.replace("|audiobook=1", "")
-        if o.master.repr and o.master.repr not in e:
-            e = e.replace(" " + o.master.repr, "")
-            e = f"{o.master.repr} {e}".strip()
-        if o.master.ab and o.master.ab not in e:
-            e = e.replace(" " + o.master.ab, "")
-            e = f"{o.master.ab} {e}".strip()
-        if "{{Reprint|" in e and "{{Ab|" in e:
-            e = re.sub(r"(\{\{Reprint\|.*?}}) (\{\{Ab\|.*?}})$", "\\2 \\1", e)
-        if e.count("{{Reprint|") > 1 or e.count("{{Ab|") > 1:
-            e = re.sub(r"( \{\{(Reprint|Ab)\|.*?}})\1+", "\\1", e)
-        if o.master.crp and "{{crp}}" not in e.lower() and "{{crp}}" not in zn.lower():
-            e = "{{Crp}} " + e
-        if section_name.startswith("Non-canon"):
-            e = re.sub(r"\{\{[Nn]cm}}", "{{Mo}}", re.sub(r"\{\{[Nn]cs?(\|.*?)?}}", "", e))
-        elif nc and nc.lower() not in e.lower():
-            e = f"{e} {nc}"
-            if nc == "{{Ncm}}":
-                e = e.replace("{{Mo}}", "")
-        if o.master.unlicensed and not unlicensed and "{{Un}}" not in e and "{{un}}" not in e:
-            e += " {{Un}}"
+        if not real:
+            e = build_iu_extra(zn, e, o, section_name, nc, unlicensed)
         z = f"{zn} {e}".strip()
+        if person or not collapse_audiobooks:
+            z = z.replace("|audiobook=1", "")
         if not is_file and o.master.date and o.master.date.startswith("Cancel") and "{{c|cancel" not in z.lower():
             z += " {{C|canceled}}"
         if (o.master.mode == "Minis" or o.master.template == "SWIA") and o.master.card:
@@ -1143,6 +1168,30 @@ def build_item_text(o: ItemId, d: str, sl: str, final_without_extra: list, final
         final_items.append(o)
         final_without_extra.append(zn)
         return z
+
+
+def build_iu_extra(zn, e, o: ItemId, section_name, nc, unlicensed):
+    if o.master.repr and o.master.repr not in e:
+        e = e.replace(" " + o.master.repr, "")
+        e = f"{o.master.repr} {e}".strip()
+    if o.master.ab and o.master.ab not in e:
+        e = e.replace(" " + o.master.ab, "")
+        e = f"{o.master.ab} {e}".strip()
+    if "{{Reprint|" in e and "{{Ab|" in e:
+        e = re.sub(r"(\{\{Reprint\|.*?}}) (\{\{Ab\|.*?}})$", "\\2 \\1", e)
+    if e.count("{{Reprint|") > 1 or e.count("{{Ab|") > 1:
+        e = re.sub(r"( \{\{(Reprint|Ab)\|.*?}})\1+", "\\1", e)
+    if o.master.crp and "{{crp}}" not in e.lower() and "{{crp}}" not in zn.lower():
+        e = "{{Crp}} " + e
+    if section_name.startswith("Non-canon"):
+        e = re.sub(r"\{\{[Nn]cm}}", "{{Mo}}", re.sub(r"\{\{[Nn]cs?(\|.*?)?}}", "", e))
+    elif nc and nc.lower() not in e.lower():
+        e = f"{e} {nc}"
+        if nc == "{{Ncm}}":
+            e = e.replace("{{Mo}}", "")
+    if o.master.unlicensed and not unlicensed and "{{Un}}" not in e and "{{un}}" not in e:
+        e += " {{Un}}"
+    return e
 
 
 def build_date_text(o: ItemId, include_date):
@@ -1173,17 +1222,12 @@ def compile_found(section: SectionItemIds, mode, canon):
     previous = None
     group = []
     new_found = []
-    i = 0
 
     for o in section.found:
-        i += 1
         if o.current.target:
             t = o.current.target.split("(")[0].strip() if o.current.target else None
             if t:
                 source_names[t].append(o)
-            # if t and t not in source_names:
-            #     source_names[t] = []
-            # source_names[t].append(o)
 
         if o.current.url:
             u = f"{o.current.template}|{o.current.url}"
@@ -1230,15 +1274,20 @@ def should_group(is_appearances, mode, o, canon):
     return not o.current.original_date
 
 
+def sort_found(a: ItemId, mode, canon, use_index):
+    if mode == BY_INDEX:
+        return a.master.sort_index(canon), a.current.index or 0
+    elif use_index:
+        return a.sort_date(), a.master.sort_mode, not a.master.is_appearance, a.master.sort_index(canon) or 100000, a.sort_text()
+    else:
+        return a.sort_date(), a.master.sort_mode, a.sort_text(), a.master.sort_index(canon)
+
+
 def handle_sorting(mode, new_found: List[ItemId], missing: List[Tuple[ItemId, List[ItemId]]], canon: bool, use_index: bool, log: bool):
     if mode == UNCHANGED:
         found = new_found
-    elif mode == BY_INDEX:
-        found = sorted(new_found, key=lambda a: (a.master.sort_index(canon), a.current.index or 0))
-    elif use_index:
-        found = sorted(new_found, key=lambda a: (a.sort_date(), a.master.sort_mode, a.master.sort_index(canon) or 100000, a.sort_text()))
     else:
-        found = sorted(new_found, key=lambda a: (a.sort_date(), a.master.sort_mode, a.sort_text(), a.master.sort_index(canon)))
+        found = sorted(new_found, key=lambda a: sort_found(a, mode, canon, use_index))
 
     if not found:
         results = []

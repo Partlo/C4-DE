@@ -1,4 +1,4 @@
-from typing import List, Dict
+from typing import List, Dict, Tuple
 import re
 import copy
 
@@ -90,6 +90,10 @@ class Item:
         self.both_continuities = False
         self.original_printing = None
 
+        # Works
+        self.columns = {}
+        self.unknown_row = False
+
         # Timeline and indexing
         self.index = None
         self.link_index = None
@@ -150,6 +154,9 @@ class Item:
     def is_true_appearance(self):
         return self.master_page and (self.master_page == "Appearances/Legends" or self.master_page == "Appearances/Canon")
 
+    def is_appearance(self):
+        return self.master_page and self.master_page.startswith("Appearances/")
+
     def is_internal_mode(self):
         return self.mode == "Web" or self.mode == "YT" or self.mode == "Toys" or self.mode == "Cards"
 
@@ -161,6 +168,9 @@ class Item:
 
     def is_lego_or_crossover(self):
         return self.master_page and ("LEGO" in self.master_page or "Crossover" in self.master_page)
+
+    def is_collection(self):
+        return self.master_page == "Appearances/Collections" or self.collection_type
 
     def __str__(self):
         return f"Item[{self.full_id()}]"
@@ -341,6 +351,14 @@ class PageComponents:
         self.apps = SectionComponents([], [], [], '')
         self.links = SectionComponents([], [], [], '')
 
+        self.top_works = SectionComponents([], [], [], '')
+        self.biblio = SectionComponents([], [], [], '')
+        self.disco = SectionComponents([], [], [], '')
+        self.films = SectionComponents([], [], [], '')
+        self.games = SectionComponents([], [], [], '')
+        self.other = SectionComponents([], [], [], '')
+        self.awards = ""
+
         self.collections = SectionComponents([], [], [], '')
         self.sections = {}
         self.nav_templates = []
@@ -355,6 +373,9 @@ class PageComponents:
 
     def sections_have_media_cat(self):
         return self.apps.has_media_cat() or self.src.has_media_cat() or self.nca.has_media_cat() or self.ncs.has_media_cat() or self.links.has_media_cat()
+
+    def works_sections(self):
+        return {"Bibliography": self.biblio, "Discography": self.disco, "Filmography": self.films, "Gameography": self.games, "Other works": self.other}
 
 
 class AnalysisResults:
@@ -538,12 +559,13 @@ class SectionComponents:
     """
     :type items: list[Item]
     """
-    def __init__(self, items: list[Item], pre: list[str], suf: list[str], after: str, nav=None):
+    def __init__(self, items: list[Item], pre: list[str], suf: list[str], after: str, nav=None, columns=None):
         self.items = items
         self.preceding = pre
         self.trailing = suf
         self.after = after
         self.nav = nav or []
+        self.columns = columns or []
 
     def has_text(self):
         return self.preceding or self.trailing or self.after
@@ -560,9 +582,35 @@ class FinishedSection:
         self.keep_empty = keep_empty
 
 
+class FinishedWorks:
+    def __init__(self, top_level: SectionItemIds, biblio: SectionItemIds, disco: SectionItemIds, films: SectionItemIds, games: SectionItemIds, other: SectionItemIds):
+        self.top_level = top_level
+        self.biblio = biblio
+        self.disco = disco
+        self.films = films
+        self.games = games
+        self.other = other
+        self.flag_other = False
+        self.converted = False
+
+    def num_items(self):
+        return sum(len(x.found) for x in (self.biblio, self.disco, self.films, self.games, self.other))
+
+    def sections(self) -> List[Tuple[str, SectionItemIds]]:
+        section_dates = {}
+        data = {"Bibliography": self.biblio, "Discography": self.disco, "Filmography": self.films,
+                "Gameography": self.games, "Other works": self.other}
+        for k, v in data.items():
+            if not v.found:
+                continue
+            dates = sorted([x.sort_date() for x in v.found if x.sort_date()])
+            section_dates[k] = dates[0] if dates else "Unknown"
+        return [(k, data[k]) for k in sorted(section_dates.keys(), key=lambda a: section_dates[a])]
+
+
 class NewComponents:
     def __init__(self, apps: FinishedSection, nca: FinishedSection, src: FinishedSection, ncs: FinishedSection,
-                 links: FinishedSection, collections: FinishedSection, navs: list):
+                 links: FinishedSection, collections: FinishedSection, navs: list, works: FinishedWorks):
         self.apps = apps
         self.nca = nca
         self.src = src
@@ -570,6 +618,7 @@ class NewComponents:
         self.links = links
         self.collections = collections
         self.navs = navs
+        self.works = works
 
 
 class UnknownItems:

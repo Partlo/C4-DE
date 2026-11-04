@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pywikibot import Page, Category, showDiff
 
-from c4de.common import error_log, fix_redirects, report_duration, MULTIPLE_ISSUE_CONVERSION
+from c4de.common import error_log, fix_redirects, report_duration, MULTIPLE_ISSUE_CONVERSION, log as _log
 from c4de.data.filenames import PROJECT_DIR
 from c4de.sources.archive import clean_archive_usages
 from c4de.sources.analysis import analyze_section_results
@@ -17,13 +17,14 @@ from c4de.sources.index import create_index
 from c4de.sources.media import MEDIA_STRUCTURE, prepare_media_infobox_and_intro
 from c4de.sources.parsing import build_initial_components, build_page_sections, MASTER_STRUCTURE
 from c4de.sources.reference import build_card_text
+from c4de.sources.works import build_works_section
 
 STATUS = ["Category:Wookieepedia Featured articles", "Category:Wookieepedia Good articles", "Category:Wookieepedia Comprehensive articles"]
 
 
 def build_section_from_pieces(section: SectionComponents, items: FinishedSection, log, media_cat, start=False):
     if log and items.text:
-        print(f"Creating {items.name} section with {items.rows} / {len(items.text.splitlines())} items")
+        _log(f"Creating {items.name} section with {items.rows} / {len(items.text.splitlines())} items")
 
     pieces = [items.name] if (items.text or items.keep_empty) else []
     if items.rows >= 20 and not any("{{scroll" in i.lower() for i in section.preceding):
@@ -62,7 +63,7 @@ def build_section_from_pieces(section: SectionComponents, items: FinishedSection
 
 def build_subpage_and_section(section: SectionComponents, items: FinishedSection, log, media_cat, start=False):
     if log and items.text:
-        print(f"Creating {items.name} section with {items.rows} / {len(items.text.splitlines())} items")
+        _log(f"Creating {items.name} section with {items.rows} / {len(items.text.splitlines())} items")
     elif not items.text:
         return "", "", False
 
@@ -255,12 +256,13 @@ def format_update_contents(ln, page: Page, results: PageComponents, appearances:
     return results
 
 
-def build_iu_intro(page: Page, results: PageComponents, appearances: FullListData, sources: FullListData, types: dict):
+def build_normal_intro(page: Page, results: PageComponents, appearances: FullListData, sources: FullListData, types: dict):
     pieces = []
-    found_section = False
+    expected_title = page.title().split(" (")[0]
+    title_found, section_found = False, False
     for ln in results.before.strip().splitlines():
-        if ln.startswith("==") and not found_section:
-            found_section = True
+        if ln.startswith("==") and not section_found:
+            section_found = True
             if results.stub:
                 pieces.append("")
                 pieces.append(results.stub)
@@ -278,9 +280,24 @@ def build_iu_intro(page: Page, results: PageComponents, appearances: FullListDat
             else:
                 pieces.append(ln)
         else:
+            if results.person and not title_found:
+                if f"'''{expected_title}'''" in ln:
+                    title_found = True
+                elif f"{expected_title}'''" in ln.replace('"', '') or f"'''{expected_title}" in ln.replace('"', ''):
+                    title_found = True
+                else:
+                    a, b, c = expected_title.partition(" ")
+                    title_found = f"'''{a} " in ln and f" {c}'''" in ln
             pieces.append(ln)
 
-    return pieces
+    if results.person and not title_found:
+        z = pieces.index("<INFOBOX-END>") if "<INFOBOX-END>" in pieces else 0
+        for i in range(z, len(pieces)):
+            if not pieces[i].startswith("{{") and not pieces[i].startswith("|") and not pieces[i].startswith("<"):
+                pieces[i] = "{{IntroMissingTitle}} " + pieces[i]
+                break
+
+    return [p for p in pieces if p != "<INFOBOX-END>"]
 
 
 NO_AUDIO = ["ComicBook", "ComicCollection", "ComicStory", "ComicSeries", "GraphicNovel"]
@@ -292,6 +309,7 @@ def build_final_text(pieces, otx, page: Page, results: PageComponents, disambigs
 
     subpage_pieces = []
     pieces.append("")
+    starting_text = "\n".join(pieces)
     if results.media_cat:
         media_cat = None if results.media_cat == "Ignore" else results.media_cat
     elif results.infobox in NO_MEDIA or "{{Mediacat" in otx:
@@ -317,7 +335,7 @@ def build_final_text(pieces, otx, page: Page, results: PageComponents, disambigs
                 pieces.append("\n".join(txt))
                 if "{{mediacat" in pieces[-1].lower():
                     media_cat = None
-            elif "<ref" in otx and "{{reflist}}" not in otx:
+            elif ("<ref" in otx or any("<ref" in p for p in pieces)) and "{{reflist}}" not in otx:
                 if media_cat:
                     pieces.append("==Notes and references==\n" + media_cat + "\n{{Reflist}}\n\n")
                     media_cat = None
@@ -333,50 +351,10 @@ def build_final_text(pieces, otx, page: Page, results: PageComponents, disambigs
             media_cat = add_parsed_section(pieces, results.ncs, components.ncs, log, mc_section_name, results.real, results.has_sources_subpage, subpage_pieces, media_cat)
         elif key == "Links":
             media_cat = add_parsed_section(pieces, results.links, components.links, log, mc_section_name, results.real, False, None, media_cat)
-        elif key not in results.sections:
-            continue
-        else:
-            section = results.sections[key]
-            if log:
-                print(f"Creating {key} section with {len(section.lines)} lines and {len(section.subsections)} / {len(section.other)} subsections")
-
-            add_cat = False
-            if key == "Appearances" or (key == "Contents" and results.infobox == "ExpansionPack") or (results.media and key == "Media"):
-                add_cat = True
-
-            lines, added_cat = section.build_text(header_line, media_cat=media_cat if add_cat else None, add_subsections=False)
-            if added_cat:
-                media_cat = None
-            subsections = sorted([(k, v) for k, v in section.subsections.items()], key=lambda a: (a[1].master_num, a[1].num))
-            for subheader, subsection in subsections:
-                if subheader == "Collections" or subheader == "Collected in":
-                    tx, added_cat = build_section_from_pieces(results.collections, components.collections, log, None)
-                    txt = [tx]
-                else:
-                    txt, added_cat = subsection.build_text(subheader)
-                lines += txt
-                if added_cat:
-                    media_cat = None
-            for other in section.other:
-                txt, _ = other.build_text()
-                lines += txt
-
-            if not (lines and not lines[-1].strip()):
-                lines.append("")
-
-            text = "\n".join(lines)
-            if key == "Appearances" and "{{incomplete" in text:
-                text = re.sub(r"\{\{[Ii]ncomplete[ _]?List.*?}}", "{{IncompleteApp}}", text)
-            elif key == "Credits" and "{{incomplete" in text:
-                text = re.sub(r"\{\{[Ii]ncomplete[ _]?List.*?}}", "{{IncompleteCredits}}", text)
-
-            if "onlyinclude" in text:
-                text = re.sub(r"}}\n\n+</onlyinclude>\n+", "}}\n</onlyinclude>\n\n", text)
-            if key not in results.redirects_fixed:
-                text = fix_redirects(redirects, text, f"Final-{key}", disambigs, remap, canon=results.canon)
-
-            pieces.append(text)
-            pieces.append("")
+        elif key == "Works":
+            media_cat = build_works_section(pieces, results, components.works, log, starting_text, media_cat)
+        elif key in results.sections:
+            media_cat = build_other_section(pieces, results, components, key, header_line, media_cat, disambigs, remap, redirects, log)
 
     subpage_text = "\n".join(subpage_pieces).strip()
     if subpage_pieces:
@@ -385,6 +363,50 @@ def build_final_text(pieces, otx, page: Page, results: PageComponents, disambigs
         subpage_text = do_final_replacements(subpage_text, replace, False)
 
     return final_steps(page, results, components, pieces, disambigs, remap, redirects, media_cat, sources, redo=redo), subpage_text
+
+
+def build_other_section(pieces, results: PageComponents, components: NewComponents, key, header_line, media_cat,
+                        disambigs: list, remap: dict, redirects: dict,  log):
+    section = results.sections[key]
+    if log:
+        _log(f"Creating {key} section with {len(section.lines)} lines and {len(section.subsections)} / {len(section.other)} subsections")
+
+    add_cat = key == "Appearances" or (key == "Contents" and results.infobox == "ExpansionPack") or (results.media and key == "Media")
+    lines, added_cat = section.build_text(header_line, media_cat=media_cat if add_cat else None, add_subsections=False)
+    if added_cat:
+        media_cat = None
+    subsections = sorted([(k, v) for k, v in section.subsections.items()], key=lambda a: (a[1].master_num, a[1].num))
+    for subheader, subsection in subsections:
+        if subheader == "Collections" or subheader == "Collected in":
+            tx, added_cat = build_section_from_pieces(results.collections, components.collections, log, None)
+            txt = [tx]
+        else:
+            txt, added_cat = subsection.build_text(subheader)
+        lines += txt
+        if added_cat:
+            media_cat = None
+    for other in section.other:
+        txt, _ = other.build_text()
+        lines += txt
+
+    if not (lines and not lines[-1].strip()):
+        lines.append("")
+
+    text = "\n".join(lines)
+    if key == "Appearances" and "{{incomplete" in text:
+        text = re.sub(r"\{\{[Ii]ncomplete[ _]?List.*?}}", "{{IncompleteApp}}", text)
+    elif key == "Credits" and "{{incomplete" in text:
+        text = re.sub(r"\{\{[Ii]ncomplete[ _]?List.*?}}", "{{IncompleteCredits}}", text)
+
+    if "onlyinclude" in text:
+        text = re.sub(r"}}\n\n+</onlyinclude>\n+", "}}\n</onlyinclude>\n\n", text)
+    if key not in results.redirects_fixed:
+        text = fix_redirects(redirects, text, f"Final-{key}", disambigs, remap, canon=results.canon)
+
+    pieces.append(text)
+    pieces.append("")
+
+    return media_cat
 
 
 def strip_page_number(t):
@@ -424,7 +446,7 @@ def final_steps(page: Page, results: PageComponents, components: NewComponents, 
         new_txt, _ = clean_archive_usages(page, new_txt, sources.archive_data, redo)
     # log_time("archive", now)
 
-    if results.is_iu():
+    if results.is_iu() or results.person:
         new_txt = handle_notoc(new_txt)
 
     new_txt = re.sub(r"(\{\{DEFAULTSORT:.*?}})\n\n+\[\[[Cc]ategory", "\\1\n[[Category", new_txt)
@@ -461,7 +483,7 @@ def handle_notoc(new_txt):
     has_notoc = "notoc=" in new_txt
     iu_sections = new_txt.count("==History==") + new_txt.count("==Biography==")
     oou_sections = 0
-    for sx in ["Behind the scenes", "Appearances", "Sources", "Notes and references", "External links"]:
+    for sx in ["Works", "Awards and nominations", "Behind the scenes", "Appearances", "Sources", "Notes and references", "External links"]:
         a, b, c = new_txt.partition(f"=={sx}==")
         if b and c:
             iu_sections = a.count("\n==") - a.count("\n===")
@@ -469,10 +491,10 @@ def handle_notoc(new_txt):
             break
     if has_notoc and (iu_sections > 0 or oou_sections < 4):
         new_txt = new_txt.replace("|notoc=1", "")
-        print(f"Removing NOTOC: {iu_sections} IU sections and {oou_sections} OOU sections")
+        _log(f"Removing NOTOC: {iu_sections} IU sections and {oou_sections} OOU sections")
     elif not has_notoc and iu_sections == 0 and oou_sections > 3:
         new_txt = re.sub(r"(\{\{Top(\|.*?)?)}}", "\\1|notoc=1}}", new_txt)
-        print(f"Adding NOTOC to article with no IU sections and {oou_sections} OOU sections")
+        _log(f"Adding NOTOC to article with no IU sections and {oou_sections} OOU sections")
     return new_txt
 
 
@@ -525,7 +547,7 @@ def build_text(target: Page, infoboxes: dict, types: dict, disambigs: list, appe
     if results.media:
         pieces = prepare_media_infobox_and_intro(target, results, redirects, disambigs, types, remap, appearances, sources)
     else:
-        pieces = build_iu_intro(target, results, appearances, sources, types)
+        pieces = build_normal_intro(target, results, appearances, sources, types)
 
     if time:
         now = report_duration("components", now, start)

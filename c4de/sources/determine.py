@@ -84,7 +84,7 @@ def determine_id_for_item(
         x.master.date = "2002-02-28"
         return x
 
-    if o.mode == "External" or o.mode == "Basic":
+    if o.mode == "External" or o.mode == "Basic" or o.mode == "Social" or (o.template == "WebCite" and ref):
         return match_url(o, o.url.replace("/#!/about", "").replace("news/news/", "news/").lower(), data, urls, other_data, other_urls) if o.url else None
 
     if not o.template and o.target and "(radio)" in o.target:
@@ -772,7 +772,7 @@ def evaluate_match(x: int, url, o: Item, d: Item, ad, is_old, check_sw, merge: s
             return ItemId(o, d, False, False)
         elif (d.mode == "YT" or o.mode == "YT") and (d.mode == o.mode or d.special_url == o.url):
             return ItemId(o, d, False, False)
-        else:
+        elif url != "about":
             print(f"{o.template} != {d.template} for URL: {url} -> {o.original}, {d.original}")
 
     elif x == 1:
@@ -806,6 +806,8 @@ def match_by_url(o: Item, url: str, data: Dict[str, Item], urls: Dict[str, List[
         if "|oldversion=" not in o.original:
             print(f"URL {url} fell through exact URL matching ({len(urls.get(url, []))}): {o.original}")
         return z
+    elif o.template == "WebCite" or o.mode == "Social" or o.mode == "Profile" or o.mode == "Commercial":
+        return None  # skip iteration through full data for WebCite
 
     for k, d in data.items():
         if d.full_id() in checked:

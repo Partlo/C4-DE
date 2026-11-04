@@ -114,23 +114,23 @@ TEMPLATE_ORDERING = {
 }
 
 
-def determine_link_order(mode, o: Item, x):
+def determine_link_order(mode, o: Item, x, media):
     if not o:
         return -1, None, x
     dx = f"0-{o.date}" if o.date == "OfficialSite" else o.date
     if o.master_page == "Web/Repost":
-        return 0.9, dx, x
-    elif o.publisher_listing or o.master_page in ["Web/Target", "Web/Publisher"]:
-        z = 0 + (TEMPLATE_ORDERING.get(o.template, 100) / 1000)
+        return 6.2, dx, x
+    elif media and (o.publisher_listing or o.master_page in ["Web/Target", "Web/Publisher"]):
+        z = 1.2 + (TEMPLATE_ORDERING.get(o.template, 100) / 1000)
         if o.index:
             z += (0.4 if o.template and o.template.startswith("SW") else 0.5) + (o.index / 1000000)
         return z, dx, x
     elif o.template == "SW" and o.url and o.url.startswith("series/"):
-        return 0, dx, x
+        return 1.2, dx, x
     elif mode == "Official":
         return 1.1, dx, x
     elif mode == "Bio":
-        return 1.2, dx, x
+        return 1.3, dx, x
     elif mode == "Profile":
         return 2, dx, x
     elif mode == "Publisher":
@@ -139,20 +139,26 @@ def determine_link_order(mode, o: Item, x):
         return 3.2, dx, x
     elif o.template == "WP":
         return 4.1, dx, x
-    elif mode == "Interwiki" or o.template in ["MobyGames", "BFICite", "BGG", "LCCN", "EndorExpress"]:
-        return 4.2, dx, x
+    elif o.template in ["IMDb", "MobyGames", "BFICite", "BGG", "LCCN", "EndorExpress"]:
+        return 4.2 if o.template == "IMDb" else 4.201, dx, x
+    elif mode == "Interwiki":
+        return 4.3, dx, x
     elif o.template in ["SW", "SWArchive", "Blog", "OfficialBlog", "SWBoards"]:
-        return 5.1, dx, x
+        return 6.1, dx, x
     elif o.mode == "Social" and not o.date:
         return 5.2, dx, x
-    else:
+    elif o.template in ["WebCite", "WookCite", "DiscordCite", "Getty", "JCFCite", "Reddit"]:
+        return 5.1 if o.date else 5.15, dx, x
+    elif o.date and (o.mode == "Basic" or o.mode == "General"):
         return 5.3, dx, x
+    else:
+        return 6.3, str(o.link_index).zfill(4), x
 
 
 DOMAINS = ["paninishop.de", "prhcomics.com", "music.apple.com", "audible.com", "shop.deagostini", "penguin.com"]
 
 
-def is_external_link(d: ItemId, o: Item, unknown):
+def is_external_link(d: ItemId, o: Item, unknown, person=False):
     if not d and o.mode == "Basic":
         if any(o.url and u in o.url for u in DOMAINS):
             o.publisher_listing = True
@@ -170,13 +176,16 @@ def is_external_link(d: ItemId, o: Item, unknown):
     elif "isprofile=" in o.original:
         o.mode = "Profile"
         return True
-    elif not d and o.url and any(o.url.startswith(f"{s}/") for s in ["people", "person", "leadership", "our-team", "bio", "news/contributor"]):
+    elif not d and o.url and any(o.url.startswith(f"{s}/") for s in ["people", "person", "leadership", "our-team", "bio", "news/contributor"]) and o.template not in ["MobyGames"]:
         o.mode = "Bio"
         return True
     elif (o.mode == "Commercial" or o.mode == "Publisher" or o.mode == "Web") and any(x in o.original.lower() for x in ["authors/", "author/", "comics/creators", "book-author"]):
-        o.mode = "Profile" if o.template in ["SW", "SWArchive"] else ("Commercial" if o.mode == "Web" else o.mode)
+        o.mode = "Profile" if o.template in ["SW", "SWArchive"] else ("Commercial" if (o.mode == "Web" or o.mode == "Publisher") else o.mode)
         return True
     elif o.template == "YouTube" and re.search(r"YouTube\|channel(name)?=[^|}\n]+\|channel(name)?=[^|}\n]+}}", o.original) and "video=" not in o.original:
+        o.mode = "Profile"
+        return True
+    elif o.template == "Spotify" and o.url.startswith("artist/"):
         o.mode = "Profile"
         return True
     elif o.template == "Marvel" and o.url.startswith("articles/"):
@@ -211,7 +220,7 @@ def is_external_link(d: ItemId, o: Item, unknown):
             o.mode = "Profile"
         return True
     elif o.mode in ["External", "Interwiki", "Publisher", "Commercial", "Profile"]:
-        if o.template == "MobyGames":
-            o.override_date = "Target"
-            o.date = "Target"
+        # if o.template == "MobyGames" and not person:
+        #     o.override_date = "Target"
+        #     o.date = "Target"
         return True

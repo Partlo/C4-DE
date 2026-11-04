@@ -58,7 +58,7 @@ MEDIA_STRUCTURE = {
 SUBSECTIONS = {
     "Contents": ["Articles", "Departments", "Features"],
     "Development": ["Conception", "Production"],
-    "Media": ["Installments", "Issues", "Editions", "Shorts", "Episodes", "Seasons", "Poster gallery", "Cover gallery", "Content gallery", "Collections"],
+    "Media": ["Issues", "Shorts", "Episodes", "Seasons", "Installments", "Editions", "Cover gallery", "Content gallery", "Poster gallery", "Map gallery", "Collections"],
     "Appearances": ["In-universe appearances", "Out-of-universe appearances"]
 }
 
@@ -796,6 +796,10 @@ def prepare_media_infobox_and_intro(page: Page, results: PageComponents, redirec
     for ln in text.splitlines():
         if "{{top|" in ln.lower() or "{{top}}" in ln.lower():
             ln = sort_top_template(page.title(), ln, results.infobox in ADD_REF, top_fmt)
+        elif ln == "<INFOBOX-END>":
+            print("Infobox end found")
+            infobox_done = True
+            continue
         elif not infobox_done:  # infobox field handling
             if results.original_infobox and (f"{{{{{results.original_infobox}".lower() in ln.lower() or f"{{{{{results.original_infobox.replace(' ', '_')}".lower() in ln.lower()):
                 infobox_found = True
@@ -827,6 +831,7 @@ def prepare_media_infobox_and_intro(page: Page, results: PageComponents, redirec
                 elif x and "Random House" in x.group(1):
                     book_publishers.update({"PenguinBooks", "RandomHouseOld", "PenguinRandomHouse", "RandomHouseBooks"})
 
+            # TODO: remove
             if infobox_found:
                 ct += (ln.count("{") - ln.count("}"))
                 infobox_done = ct == 0

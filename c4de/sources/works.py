@@ -1,0 +1,503 @@
+import re
+from typing import List, Dict, Tuple
+
+from c4de.common import log as _log
+from c4de.sources.cleanup import EXTRA
+from c4de.sources.domain import Item, ItemId, SectionItemIds, FinishedWorks, SectionComponents, PageComponents
+from c4de.sources.extract import extract_item, convert_issue_to_template, swap_parameters
+from c4de.sources.reference import ensure_unique_references
+from pywikibot import showDiff
+
+WORKS = ["Bibliography", "Discography", "Filmography", "Gameography", "Other works"]
+
+POSSIBLE_HEADERS = ["works", "works", "credits", "voice work"]
+
+GAMES = ["Kinect Star Wars", "Star Wars Arcade", "Star Wars Battlefront", "Star Wars Battlefront II",
+         "Star Wars Battlefront: Elite Squadron", "Star Wars Battlefront: Renegade Squadron", "Star Wars Chess",
+         "Star Wars Episode I: The Gungan Frontier", "Star Wars Episode III: Revenge of the Sith Activity Center",
+         "Star Wars Galaxies", "Star Wars Jedi: Fallen Order", "Star Wars Jedi: Survivor", "Star Wars Math: Jabba's Game Galaxy",
+         "Star Wars Outlaws", "Star Wars Screen Entertainment", "Star Wars Trilogy: Apprentice of the Force",
+         "Star Wars Zero Company", "Star Wars: Anakin's Speedway", "Star Wars: Attack on the Death Star",
+         "Star Wars: Battlefront", "Star Wars: Battlefront II", "Star Wars: Bounty Hunter", "Star Wars: Demolition",
+         "Star Wars: DroidWorks", "Star Wars: Early Learning Activity Center", "Star Wars: Empire at War",
+         "Star Wars: Empire at War: Forces of Corruption", "Star Wars: Episode I Jedi Power Battles",
+         "Star Wars: Episode I Obi-Wan's Adventures", "Star Wars: Episode I Racer", "Star Wars: Episode I: Battle for Naboo",
+         "Star Wars: Flight of the Falcon", "Star Wars: Force Commander", "Star Wars: Galactic Battlegrounds",
+         "Star Wars: Galactic Battlegrounds: Clone Campaigns", "Star Wars: Galactic Racer",
+         "Star Wars: Jar Jar's Journey Adventure Book", "Star Wars: Jedi Arena", "Star Wars: Jedi Math",
+         "Star Wars: Jedi Starfighter", "Star Wars: Jedi Trials", "Star Wars: Knights of the Old Republic",
+         "Star Wars: Knights of the Old Republic II: The Sith Lords", "Star Wars: Knights of the Old Republic – Remake",
+         "Star Wars: Lethal Alliance", "Star Wars: Masters of Teräs Käsi", "Star Wars: Pit Droids",
+         "Star Wars: Racer Revenge", "Star Wars: Rebel Assault", "Star Wars: Rebel Assault II: The Hidden Empire",
+         "Star Wars: Republic Commando", "Star Wars: Return of the Jedi: Death Star Battle",
+         "Star Wars: Rogue Leaders: Rogue Squadron Wii", "Star Wars: Rogue Squadron II: Rogue Leader",
+         "Star Wars: Rogue Squadron III: Rebel Strike", "Star Wars: Squadrons", "Star Wars: The Arcade Game",
+         "Star Wars: The Clone Wars: Jedi Alliance", "Star Wars: The Clone Wars: Lightsaber Duels",
+         "Star Wars: The Clone Wars: Republic Heroes", "Star Wars: The Force Unleashed", "Star Wars: The Force Unleashed II",
+         "Star Wars: The New Droid Army", "Star Wars: The Old Republic", "Star Wars: The Old Republic: Galactic Starfighter",
+         "Star Wars: The Old Republic: Galactic Strongholds", "Star Wars: The Old Republic: Knights of the Eternal Throne",
+         "Star Wars: The Old Republic: Knights of the Fallen Empire", "Star Wars: The Old Republic: Legacy of the Sith",
+         "Star Wars: The Old Republic: Masters of the Force", "Star Wars: The Old Republic: Onslaught",
+         "Star Wars: The Old Republic: Rise of the Hutt Cartel", "Star Wars: The Old Republic: Shadow of Revan",
+         "Star Wars: Yoda Stories", "Star Wars: Yoda's Challenge Activity Center", "Super Star Wars",
+         "Super Star Wars: Return of the Jedi", "Super Star Wars: The Empire Strikes Back",
+         "Star Wars Galaxies: Jump to Lightspeed", "Star Wars Galaxies: Rage of the Wookiees",
+         "Star Wars Galaxies: Starter Kit", "Star Wars Galaxies: The Complete Online Adventures",
+         "Star Wars Galaxies: The Total Experience", "Star Wars Galaxies: Trials of Obi-Wan", "Star Wars: Dark Forces",
+         "Star Wars: Dark Forces Remaster", "Star Wars: Jedi Knight II: Jedi Outcast",
+         "Star Wars: Jedi Knight II: Jedi Outcast demo", "Star Wars: Jedi Knight III: Brink of Darkness",
+         "Star Wars: Jedi Knight: Dark Forces II", "Star Wars: Jedi Knight: Jedi Academy",
+         "Star Wars: Jedi Knight: Mysteries of the Sith", "Star Wars: TIE Fighter Collector's CD-ROM",
+         "Star Wars: TIE Fighter: Defender of the Empire", "Star Wars: X-Wing Alliance",
+         "Star Wars: X-Wing Collector's CD-ROM", "Star Wars: X-Wing Tour of Duty: B-Wing",
+         "Star Wars: X-Wing Tour of Duty: Imperial Pursuit", "Star Wars: X-Wing Trilogy",
+         "Star Wars: X-Wing vs. TIE Fighter", "Star Wars: X-Wing vs. TIE Fighter: Balance of Power"]
+
+
+def match_person_header(header: str):
+    h = header.lower().strip().replace("'", "").replace("-", " ")
+    # if h == "biography":
+    #     return "Biography"
+    if h == "awards" or h == "awards and nominations":
+        return "Awards"
+
+    if h.replace("star wars", "").strip() in POSSIBLE_HEADERS:
+        return "Works"
+    elif h == "bibliography":
+        return "Bibliography"
+    elif h == "discography":
+        return "Discography"
+    elif h == "filmography":
+        return "Filmography"
+    elif h == "gameography":
+        return "Gameography"
+    elif h == "other works" or h == "other work":
+        return "Other works"
+    elif h == "sources":
+        return "Sources"
+    elif h == "external links" or h == "external link":
+        return "Links"
+    elif h == "references" or h.startswith("notes and ref") or h.startswith("notes an ref"):
+        return "References"
+    return None
+
+
+def prepare_columns(s):
+    pieces = []
+    for x in re.split(r"[|!]{2}", s.replace("'''", "")):
+        cx = x.lower().strip()
+        if cx == "year" or cx == "date" or cx.startswith("date "):
+            pieces.append("Year")
+        elif cx == "name" or cx == "title" or cx == "production":
+            pieces.append("Title")
+        elif cx.startswith("contribution"):
+            pieces.append("Contribution(s)")
+        elif cx.startswith("role"):
+            pieces.append("Role(s)")
+        elif cx.startswith("note"):
+            pieces.append("Notes")
+        else:
+            pieces.append(x.strip())
+    return pieces
+
+
+def bracket_or_brace_count(s):
+    return s.count("[") + s.count("{") - s.count("]") - s.count("}")
+
+
+def handle_table(lines, columns: list, types, data: List[Item], name="Target"):
+    replacements = {}
+    sx = f"{lines}"
+    while "||||" in sx:
+        sx = sx.replace("||||", "|| ||")
+    for i, x in enumerate(re.findall(r"(-? ?(data-sort|class|style|align)[a-z-]*=([-0-9]+|\".*?\"))", sx)):
+        replacements[f"[tab{i}]"] = x[0]
+    for x in re.findall("(<ref( name=[^\n/>]+?)?(>.*?</ref>|/>))", sx):
+        replacements[f"[ref{len(replacements)}]"] = x[0]
+    for k, v in replacements.items():
+        sx = sx.replace(v, k)
+    sx = re.sub(r"(\[(tab|ref)[0-9]+]) ?\|(?!\|)", "\\1 ", sx)
+    sx = re.sub(r"\|?\|((row|col)span=\"?[0-9]+\"? ?)(( ?\[(tab|ref)[0-9]+])*) *?\|?(?!\|)", "||\\3 \\1 ", sx)
+    sx = re.sub(r"(ROWSTART=)?((row|col)span=\"?[0-9]+\"? ?)(( ?\[(tab|ref)[0-9]+])*) *?\|?(?!\|)", "\\1\\4 \\2 ", sx)
+    sx = re.sub(r"(\|\||ROWSTART=) ?((\[tab[0-9]+] ?)+?)\|(?!\|)", "\\1\\2", sx)
+    sx = re.sub(r"(?<!\|)\|\|\|(?!\|)", "||", re.sub(r"  +", " ", sx))
+    sx = sx.replace("||", "<SPLIT>")
+
+    results = []
+    needs_matrix = False
+    for line in sx.splitlines():
+        if line.strip().startswith("|}") or line.strip().startswith("|-"):
+            continue
+        needs_matrix = needs_matrix or "rowspan=" in line or "colspan=" in line
+
+        pieces = re.split(r"(\||<SPLIT>)", line.replace("ROWSTART=|", "").replace("ROWSTART=", "").replace("||", "<SPLIT>"))
+        corrected, current = [], ""
+        for p in pieces:
+            if p == "<SPLIT>":
+                continue
+            current = f"{current}{p}"
+            if bracket_or_brace_count(current) <= 0:
+                corrected.append(current)
+                current = ""
+
+        if bracket_or_brace_count(current) > 0 and current not in corrected:
+            corrected.append(current)
+        results.append((line, corrected))
+
+    if needs_matrix:
+        results = build_matrix(results)
+
+    for original, row in results:
+        handle_table_row(original, row, replacements, columns, types, data, name)
+    return data
+
+
+def get_span(v, a):
+    if f"{a}=" in v:
+        x = re.search(a + r"=\"?([0-9]+)\"? ?", v)
+        return int(x.group(1))
+    return 1
+
+
+def build_matrix(parsed: list):
+    matrix = {}
+    for row_i, (original, row) in enumerate(parsed):
+        for col_i, cell in enumerate(row):
+            col_span = get_span(cell, "colspan")
+            row_span = get_span(cell, "rowspan")
+            cell = re.sub(" ?(rowspan|colspan)=\"?[0-9]+\"?", "", cell)
+            while row_i in matrix and col_i in matrix[row_i]:
+                col_i += 1
+            for i in range(row_i, row_i + row_span):
+                if i >= len(parsed):
+                    print(f"Unexpected state: row {i} requested on {len(parsed)}-row table: {cell}")
+                    continue
+                if i not in matrix:
+                    matrix[i] = {}
+                for j in range(col_i, col_i + col_span):
+                    matrix[i][j] = cell
+
+    results = []
+    for row_i, row_data in sorted(matrix.items()):
+        new_row = [row_data[k] for k in sorted(row_data.keys())]
+        original = parsed[row_i][0] if (row_i - 1) < len(parsed) else ""
+        results.append((original, new_row))
+    return results
+
+
+def split_issue_range(s):
+    x = re.search(r"\[\[(Star Wars: )?(?P<s>.*?)(\|.*?)?]]'* (-|&.dash;)? ?\[\[\2 (?P<i>[0-9]+)\|\5]] ?(-|&.dash;) ?\[\[\2 (?P<e>[0-9]+)\|\7]]", s)
+    if not x:
+        x = re.search(r"\[\[(?P<s>.*?) (?P<i>[0-9]+)(\|.*?)?]] ?(-|&.dash;) ?\[\[\\1 (?P<e>[0-9]+)(\|.*?)?]]", s)
+    if x:
+        return [f"[[{x.group('s')} {i}]]" for i in range(int(x.group('i')), int(x.group('e')) + 1)]
+    return [s]
+
+
+def handle_table_row(original, corrected, replacements, columns: list, types, data: List[Item], name="Target"):
+    values = {}
+    for i, v in enumerate(corrected):
+        css = ""
+        for x in re.findall(r"(\[tab[0-9]+])", v):
+            v = v.replace(x, "")
+            css += replacements[x]
+        for k, r in replacements.items():
+            v = v.replace(k, r)
+        if i < len(columns):
+            values[columns[i]] = (i, v, css)
+        else:
+            values[f"col{i}"] = (i, v, css)
+
+    t = []
+    x2 = re.search("<!-- Override: (.*?) -->", original)
+    override = x2.group(1) if x2 else ''
+    for c in sorted(values, key=lambda a: a != "Title"):
+        i, v, css = values[c]
+        x1 = re.search(r'( ?(<ref.*?>)?(<small>)? ?' + EXTRA + '.*?$)', v)
+        extra = x1.group(1) if x1 else ''
+        if extra:
+            v = v.replace(extra, '').strip()
+
+        vx = re.sub(r"'*\[\[(.*?)(\|.*?)?]]'* (-|&.dash;) \"\[\[(.*?)(\|.*?)?]]\"?", "{{StoryCite|book=\\1|story=\\4}}", v)
+        vx = re.sub(r"('*\[\[.*?]]'*) \(with .*?\)", "\\1", vx)
+        refs = []
+        if "<ref" in vx:
+            refs = [x[0] for x in re.findall("(<ref( name=[^\n/>]+?)?(>.*?</ref>|/>))", vx)]
+            for r in refs:
+                vx = vx.replace(r, "")
+        for z in split_issue_range(vx):
+            tx = extract_item(convert_issue_to_template(z), False, name, types)
+            if tx and not tx.invalid:
+                tx.override_date = override
+                tx.extra += "".join(refs)
+                t.append(tx)
+        if t:
+            break
+    if not t:
+        original = re.sub(r"((\[tab[0-9]+]) ?)+", "\\1| ", original)
+        tx = Item(original, "General", False, invalid=True)
+        tx.unknown_row = True
+        tx.override_date = override
+        tx.date = (values["Year"][1] if "Year" in values else "").replace("[", "").replace("]", "")
+        t.append(tx)
+
+    for tx in t:
+        tx.columns = values
+        data.append(tx)
+    return t
+
+
+def handle_combined_works(results: FinishedWorks):
+    if not results or not results.top_level.found:
+        return results
+
+    biblio, disco, films, games, other = [], [], [], [], []
+    for o in results.top_level.found:
+        if o.master.tv:
+            films.append(o)
+        elif o.master.master_page == "Soundtracks":
+            disco.append(o)
+        elif o.master.magazine:
+            biblio.append(o)
+        elif o.master.template == "StoryCite" or o.master.ab:
+            biblio.append(o)
+        elif o.master.target and "audiobook)" in o.master.target:
+            biblio.append(o)
+        elif "video game" in o.master.target or o.master.target in GAMES:
+            games.append(o)
+        elif (not o.master.template and (o.master.master_page == "Appearances/Canon" or o.master.master_page == "Appearances/Legends")
+              and re.search(r"^\[\[(.*?)( \([0-9]+\))? ([0-9]+)\|''\1''\2 \3]]$", o.master.original)):
+            biblio.append(o)
+        else:
+            other.append(o)
+
+    for x in biblio:
+        results.top_level.found.remove(x)
+        results.biblio.found.append(x)
+    for x in disco:
+        results.top_level.found.remove(x)
+        results.disco.found.append(x)
+    for x in films:
+        results.top_level.found.remove(x)
+        results.films.found.append(x)
+    for x in games:
+        results.top_level.found.remove(x)
+        results.games.found.append(x)
+    for x in other:
+        results.top_level.found.remove(x)
+        results.other.found.append(x)
+
+    results.flag_other = bool(other)
+    results.converted = True
+    return results
+
+
+def build_date(o: ItemId, years):
+    if o.current.override_date:
+        full_date = o.current.override_date
+    elif o.current.original_date and (o.current.unknown or not o.master.has_date()):
+        full_date = o.current.original_date
+    else:
+        full_date = o.master.date or "Unknown"
+    d = re.sub(r"^([12][0-9]{3})-.*?$", "\\1", full_date)
+    if full_date.startswith("19") or d.startswith("20"):
+        if d not in years:
+            years.append(d)
+            d = f"[[{d}]]"
+        dxs = full_date.replace('-', '').replace("X", "9")
+        if dxs.isnumeric():
+            d = f"data-sort-value={dxs} | {d}"
+    return d
+
+
+def build_item_text(o: ItemId, final_items, final_without_extra, log):
+    zt = o.current.original if o.use_original_text else o.master.original
+    if o.master.is_card_or_toy():
+        set_name = o.master.parent if o.master.parent else o.master.target
+        if set_name:
+            if o.master.set_format_text:
+                zt = f"[[{set_name}|{o.master.set_format_text}]]"
+            elif " (" in set_name:
+                a, _, _ = set_name.partition(" (")
+                zt = f"[[{set_name}|''{a}'']]"
+            else:
+                zt = f"''[[{set_name}]]''"
+
+    if not zt.strip():
+        return None
+    if o.master.ref_magazine:
+        zt = re.sub(r"(\{\{(?!FactFile)[A-z0-9]+\|[0-9]+\|.*?)(\|.*?(\{\{'s?}})?.*?)?}}", "\\1}}", zt)
+    if o.current.subset:
+        zt = re.sub(r"({{[^|}]*?\|(set=)?[^|}]*?\|)(stext=.*?\|)?", f"\\1subset={o.current.subset}|", zt)
+    while zt.count("|subset=") > 1:
+        zt = re.sub(r"(\|subset=.*?)\1", "\\1", zt)
+    if o.current.extra:
+        zt = f"{zt}{o.current.extra}"
+
+    zn = swap_parameters(zt).replace("–", "&ndash;").replace("—", "&mdash;").replace("  ", " ")
+    zn = re.sub(r" \{\{(Ab|Reprint|Crp|Un)(\|.*?)?}}", "", zn)
+    zn = re.sub(r"\|(audiobook|reprint|parent)=.*?(\|.*?)?}}", "\\2}}", zn)
+    if zn in final_without_extra:
+        if log:
+            print(f"Skipping duplicate {zn}")
+        return None
+
+    final_items.append(o)
+    final_without_extra.append(zn)
+    return zt
+
+
+def build_works_section(pieces: list, results: PageComponents, works: FinishedWorks, log, full_text, media_cat):
+    total = works.num_items() if works else 0
+    if not results.person:
+        return media_cat
+    elif not works or not total:
+        pieces.append("{{MissingWorks}}")
+        add_awards_if_necessary(pieces, results)
+        return media_cat
+    elif log:
+        _log(f"Creating Works section with {works.num_items()} total items")
+
+    section = results.top_works
+    pieces.append("==Works==")
+    pieces += section.preceding
+    added_media_cat = any("{{mediacat" in i.lower() for i in pieces)
+    if not added_media_cat and media_cat and section.items:
+        pieces.append(media_cat)
+        added_media_cat = True
+
+    if works.flag_other:
+        pieces.append("{{WorksNeedsReview}}")
+    for sx, items in works.sections():
+        px = results.works_sections().get(sx)
+        table = build_works_table(sx, items, full_text, log, bool(results.infobox))
+        if table:
+            pieces.append(f"==={sx}===")
+            if px:
+                pieces += px.preceding
+            pieces.append(table)
+            if px:
+                pieces += px.after
+                pieces.append("")
+                pieces.append(px.after)
+
+    if section.trailing:
+        pieces.append("")
+        pieces += section.trailing
+    pieces.append("")
+    pieces.append(section.after)
+
+    add_awards_if_necessary(pieces, results)
+    return None if added_media_cat else media_cat
+
+
+def add_awards_if_necessary(pieces, results: PageComponents):
+    if results.awards:
+        pieces.append("")
+        pieces.append("==Awards and nominations==")
+        pieces.append(results.awards)
+        pieces.append("")
+
+
+EXPECTED_ORDER = ["Year", "Title", "Format", "Role(s)", "Contribution(s)"]
+
+
+def build_works_table(name, section: SectionItemIds, full_text, log: bool, has_infobox: bool):
+    if section is None or not section.found:
+        return None
+
+    found = sorted(section.found, key=lambda a: (a.sort_date(), a.master.sort_mode, not a.master.is_appearance, 10000 if a.current.override_date else (a.master.index or 100000), a.sort_text()))
+
+    final_without_extra = []
+    final_items = []
+    rows = []
+    years = []
+    columns = ["Year", "Title"]
+    row_data = []
+    targets = []
+    for o in found:
+        row_pieces = {}
+        for k, (i, v, css) in o.current.columns.items():
+            if k not in columns:
+                columns.append(k)
+            row_pieces[k] = f"{css} {v}".strip().replace("<newline>", "\n")
+
+        dx = build_date(o, years)
+        if dx and o.current.override_date:
+            dx += f"<!-- Override: {o.current.override_date} -->"
+        if "<ref" in row_pieces.get("Year", ""):
+            ref = re.search("(<ref name.*?(/>|</ref>))", row_pieces["Year"])
+            if ref:
+                dx += ref.group(1)
+        row_pieces["Year"] = dx
+
+        if o.current.unknown_row or o.current.unknown:
+            row_data.append(row_pieces)
+            targets.append(None)
+        else:
+            row_pieces["Title"] = build_item_text(o, final_items, final_without_extra, log)
+            row_data.append(row_pieces)
+            targets.append(o.master.target)
+    if not has_infobox and len(columns) == 2:
+        x = re.search("(was credited|worked) (with|as) (an? )?\"?(?P<r>.*?)\"? (on|for)", full_text)
+        if x:
+            rx = x.group('r')
+            for i in range(0, len(row_data)):
+                row_data[i]["Contribution(s)"] = rx[0].upper() + rx[1:]
+            columns.append("Contribution(s)")
+    if not has_infobox and len(columns) > 2 and row_data[0].get("Contribution(s)"):
+        if not any("<ref" in v for k, v in row_data[0].items()):
+            for i in range(0, len(row_data)):
+                rx = (targets[i] or f"Work-{i + 1}").split(" (")[0]
+                row_data[i]["Contribution(s)"] += f"<ref name=\"{rx}\">{row_data[0]['Title']}</ref>"
+
+    sorted_cols = sorted(columns, key=lambda a: EXPECTED_ORDER.index(a) if a in EXPECTED_ORDER else (20 + columns.index(a)))
+    if "Series" in sorted_cols and "Title" in sorted_cols:
+        sorted_cols.remove("Series")
+
+    for px in row_data:
+        if px.get("Unknown"):
+            row = px["Unknown"]
+        else:
+            row = " || ".join([px.get(k, "") for k in sorted_cols])
+        rows.append("|-\n|" + row.rstrip().replace("  ", " "))
+
+    new_text = [
+        "{| {{Prettytable|class=work-table}}",
+        "! " + " !! ".join(sorted_cols),
+        *rows,
+        "|}",
+        ""
+    ]
+    _log(f"Creating {name} table with {len(rows)} rows")
+    return "\n".join(new_text)
+
+
+def build_normal_table(name, found: List[Item]):
+    if not found:
+        return ""
+
+    rows = []
+    columns = []
+    row_data = []
+    for o in found:
+        row_pieces = {}
+        for k, (i, v, css) in o.columns.items():
+            if k not in columns:
+                columns.append(k)
+            row_pieces[k] = f"{css} {v}".strip()
+        row_data.append(row_pieces)
+
+    for px in row_data:
+        row = " || ".join([px.get(k, "") for k in columns])
+        rows.append("|-\n|" + row.rstrip())
+
+    new_text = [
+        "{| {{Prettytable|class=work-table}}",
+        "! " + " !! ".join(columns),
+        *rows,
+        "|}",
+        ""
+    ]
+    _log(f"Creating {name} table with {len(rows)} rows")
+    return "\n".join(new_text)

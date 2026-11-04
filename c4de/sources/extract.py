@@ -289,9 +289,19 @@ def extract_item(z: str, a: bool, page, types, master=False) -> Optional[Item]:
         return result
 
     elif mode == "Social":
-        m = re.search(r"\{\{[A-z]+\|([^|\n}]+)\|\|(.*?)(\|.*?)?}}", s)
-        if m:
-            return Item(z, "Profile", a, template=template, url=m.group(1), text=m.group(2))
+        if "|url=" not in s:
+            m = re.search(r"\{\{[A-z]+\|([^|\n}]+)\|\|(.*?)(\|.*?)?}}", s)
+            if m:
+                return Item(z, "Profile", a, template=template, url=m.group(1), text=m.group(2))
+            m = re.search(r"\{\{[A-z]+\|(.*?\|)?username=([^|\n}]+)\|(.*?\|)?name=(.*?)(\|.*?)?}}", s)
+            if m:
+                return Item(z, "Profile", a, template=template, url=m.group(2), text=m.group(4))
+            m = re.search(r"\{\{[A-z]+\|(.*?\|)?subdomain=([^|\n}]+)\|(.*?\|)?name=(.*?)(\|.*?)?}}", s)
+            if m:
+                return Item(z, "Profile", a, template=template, url=m.group(2), text=m.group(4))
+            m = re.search(r"\{\{[A-z]+\|(.*?\|)?channel=([^|\n}]+)\|(.*?\|)?name=(.*?)(\|.*?)?}}", s)
+            if m:
+                return Item(z, "Profile", a, template=template, url=m.group(2), text=m.group(4))
         m = re.search(r"\|url=(.*?)(\|.*?)?}}", s)
         if m:
             return Item(z, "Social", a, template=template, url=m.group(1))
@@ -306,6 +316,13 @@ def extract_item(z: str, a: bool, page, types, master=False) -> Optional[Item]:
             return Item(z, "Social", a, template=template, url=m.group(3))
     # YouTube templates
     elif mode == "YT":
+        if "|url=" not in s and "|video=" not in s:
+            m = re.search(r"\{\{[A-z]+\|(.*?\|)?channel=(?P<c>[^|\n}]+)\|(.*?\|)?name=(?P<n>.*?)(\|.*?)?}}", s)
+            if not m:
+                m = re.search(r"\{\{[A-z]+\|(.*?\|)?name=(?P<n>.*?)\|(.*?\|)?channel=(?P<c>[^|\n}]+)(\|.*?)?}}", s)
+            if m:
+                return Item(z, "Profile", a, template=template, url=m.group('c'), text=m.group('n'))
+
         m = re.search(r"{{[^|\[}\n]+\|(.*?\|)?(url|video)=(?P<video>.*?)(&.*?)?(\|.*?)?}}", s)
         if not m:
             m = re.search(r"{{[^|\[}\n]+\|(([a-z_]+)=.*?\|)?(?P<video>.*?)(&.*?)?\|(text=)?(?P<text>.*?)(\|.*?)?}}", s)
