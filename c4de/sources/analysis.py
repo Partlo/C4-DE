@@ -766,16 +766,18 @@ def determine_if_wrong(page: Page, o: Item, d: ItemId, real: bool, media: bool):
         if o.is_hyperspace_reprint() or o.target == page.title():
             return PUBLISHER_OR_TARGET
 
+    if d:
+        if d.master.is_internal_mode() and not d.master.external:
+            return WRONG
+        elif d.master.is_web_source():
+            return WRONG
+        elif d.master.mode == "General" and "Web" not in d.master.master_page:
+            return WRONG
+
     if o.template == "ToppsDigital" or (o.template == "ToppsWeb" and o.url.startswith("blog")):
         return WRONG
     elif is_official_product_page(o, real) or o.mode == "Publisher":
         return HAS_PUBLISHER
-
-    if d:
-        if d.master.is_internal_mode() and not d.master.external:
-            return WRONG
-        elif d.master.mode == "General" and "Web" not in d.master.master_page:
-            return WRONG
     elif o.mode == "Web" and o.url and not o.external:
         o.unknown = True
         return WRONG
@@ -796,11 +798,11 @@ def build_new_external_links(page: Page, results: PageComponents, original: List
             dx = re.search("\|date=(.*?)(\|.*?)?}}", o.original)
             o.date = dx.group(1) if dx else o.date
         if o.mode == "Basic":
-            t, zx = prepare_basic_url(o)
+            t, zx = prepare_basic_url(o, results.real)
             unknown.append(zx.replace("*", ""))
             found.append((t, o, zx if zx.startswith("*") else f"*{zx}"))
             continue
-        elif is_official_link(o):
+        elif results.real and is_official_link(o):
             o.mode, o.original = prepare_official_link(o)
             if o.template == "WebCite":
                 o.original = o.original.replace("WebCite", "OfficialSite")
@@ -827,7 +829,7 @@ def build_new_external_links(page: Page, results: PageComponents, original: List
             o.date = d.master.date
         elif not d and o.original_date:
             o.date = o.original_date
-        elif not d and o.template not in ["Amazon", "PenguinRandomHouse"]:
+        elif not d and o.template not in ["Amazon", "PenguinRandomHouse", "Flickr", "IMDb", "Simon&Schuster"]:
             x = re.search(r"(20[0-9][0-9])[/-]?([0-9][0-9]?)([/-]?([0-9][0-9]?))?", re.sub(r"\|archivedate=[0-9]+(?=(\||}}))", "", o.original))
             if x:
                 o.date = x.group(1) + "-" + str.zfill(x.group(2), 2) + "-" + str.zfill(x.group(4) or "XX", 2)
@@ -879,11 +881,17 @@ def build_new_external_links(page: Page, results: PageComponents, original: List
     if commercial and should_remove_commercial(page, results, data, other, has_publisher):
         found = [(a, b, c) for a, b, c in found if c not in commercial]
 
-    finished = sorted(found, key=lambda a: determine_link_order(a[0], a[1], a[2].replace("}}", "").replace("|", " |") if a[2] else a[2], results.media))
+    finished = sorted(found, key=lambda a: determine_link_order(a[0], a[1], prep_external_link_for_sorting(a[2]), results.media))
     for a in finished:
-        print(determine_link_order(a[0], a[1], a[2].replace("}}", "").replace("|", " |") if a[2] else a[2], results.media), results.person, a[1].template, a[1].url, a[1].original)
+        print(determine_link_order(a[0], a[1], prep_external_link_for_sorting(a[2]), results.media), results.person, a[1].template, a[1].url, a[1].original)
 
     return FinishedSection("==External links==", len(finished), "\n".join(f[2].strip() for f in finished)), unknown, wrong
+
+
+def prep_external_link_for_sorting(x):
+    if x:
+        return x.replace("}}", "").replace("|", " |").replace("OfficialYou", "You").lower().replace("www.", "").replace("https:", "http:")
+    return x
 
 
 def should_remove_commercial(page: Page, results: PageComponents, data: FullListData, other: FullListData, has_publisher):

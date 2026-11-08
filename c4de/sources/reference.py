@@ -13,6 +13,7 @@ from c4de.sources.extract import extract_item, convert_issue_to_template, swap_p
 
 TEMPLATE_SKIPS = ["'}}", "'s}}", "Blogspot", "Cite", "PageNumber", "UnlinkedRef", "C|", "SWG", "DatapadCite", "TORcite", "TCWA", "SliceRegion", "GalaxyMapHyperlanes", "Planetnamia", "Battlenamia"]
 REF_REPLACEMENTS = [("film]] film", "film]]"), ("|reprint=yes", ""), ("|reprint=1", ""), ("|audiobook=yes", ""), ("|audiobook=1", "")]
+WEB_PARAMETER_ORDER = ["author", "date", "quote", "archivedate", "archiveurl", "archivefile", "oldversion", "nolive"]
 
 SPECIAL = {
     "Star Wars: X-Wing vs. TIE Fighter": ["Star Wars: X-Wing vs. TIE Fighter: Balance of Power"],

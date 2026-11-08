@@ -172,6 +172,9 @@ class Item:
     def is_collection(self):
         return self.master_page == "Appearances/Collections" or self.collection_type
 
+    def is_web_source(self):
+        return self.master_page and (self.master_page.startswith("Web/1") or self.master_page.startswith("Web/2"))
+
     def __str__(self):
         return f"Item[{self.full_id()}]"
 
