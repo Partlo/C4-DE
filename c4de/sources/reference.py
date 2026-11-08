@@ -4,7 +4,7 @@ from typing import List
 
 from pywikibot import Page
 
-from c4de.common import fix_redirects, prepare_title
+from c4de.common import fix_redirects, prepare_title, log as _log
 from c4de.sources.determine import determine_id_for_item
 from c4de.sources.domain import Item, ItemId, FullListData
 from c4de.sources.expansion import handle_expansion
@@ -28,7 +28,7 @@ def check_format_text(o: ItemId, x: Item):
 
 
 def _clean_simple(t):
-    return t.replace("''", "").strip().lower().replace("paperback novel", "junior novelization").replace("novelization", "novel").replace("comic series", "comics")
+    return t.replace("''", "").strip().lower().replace("paperback novel", "junior novelization").replace("novelization", "novel").replace("comic series", "comics").replace(" unabridged audiobook", " audiobook")
 
 
 def _full_clean(t, y):
@@ -89,7 +89,7 @@ def is_plain_short_story_link(o: ItemId, link: str, ref: str, ref_length):
         return False
     elif ref_length < 5:
         return False
-    elif ref.startswith(f"{link} {{{{AD|"):
+    elif ref.startswith(f"{link} {{{{AD|") or ref.startswith(f"{link} {{{{Subtitles"):
         return False
 
     z = link.replace("''", "").replace('"', "")
@@ -121,17 +121,29 @@ def determine_id_for_reference(x: Item, page: Page, appearances: FullListData, s
     return o, False
 
 
+def series_ref_exception(t, o: ItemId):
+    if not t:
+        return False
+    elif "Weekly" in t and re.search("(Wars|Back|Jedi) Weekly [0-9]+", t):
+        return True
+    elif "Star Wars Omnibus" in t and o.master.master_page == "Appearances/Collections":
+        return True
+
+
 def should_flag_series(o: ItemId, is_iu, ref_length):
     if o and o.master.from_extra and is_iu:
         if o.current.is_exception or o.current.override or o.master.future or o.master.has_content:
             return ""
-        elif "Weekly" in o.master.target and re.search("(Wars|Back|Jedi) Weekly [0-9]+", o.master.target):
+        elif o.master.is_audiobook:
+            return ""
+        elif series_ref_exception(o.master.target, o):
             return ""
         return "{{SeriesRef}} " if ref_length < 5 else ""
     return ""
 
 
 REMOVE = ["{{PageNumber}}", "{{UnlinkedRef}}", "{{Un}}", "{{SeriesRef}}"]
+REF_TEMPLATES = ["{{C|", "{{AD|", "{{Subtitles|", "{{Otherlang|"]
 
 
 def handle_reference(full_ref, ref: str, page: Page, new_text, types, appearances: FullListData, sources: FullListData,
@@ -151,7 +163,7 @@ def handle_reference(full_ref, ref: str, page: Page, new_text, types, appearance
         templates += re.findall(r"(\{\{[^{}\n]+\{\{[^{}\n]+}}[^{}\n]+}})", new_ref)
         templates += re.findall(r"(\{\{[^{}\n]+\{\{[^{}\n]+}}[^{}\n]+\{\{[^{}\n]+}}[^{}\n]+}})", new_ref)
 
-        other_templates = [t for t in templates if not t.startswith("{{C|") and not t.startswith("{{AD|")]
+        other_templates = [t for t in templates if not any(t.startswith(x) for x in REF_TEMPLATES)]
         new_links = []
         found = []
         remove = []
@@ -179,7 +191,7 @@ def handle_reference(full_ref, ref: str, page: Page, new_text, types, appearance
                                 xz = re.sub(r"('*)\[\[(.*?\|)?(.*?)]]('*)", "\\1\\3\\4", link[0])
                                 tx = x.target.split(' (')[0]
                                 new_links.append((xz, f'"{tx}"'))
-                    elif o.master.template and not x.template and x.target and not re.search(link_pattern(x.target) + r"$", new_ref.split(" {{AD|", 1)[0]):
+                    elif o.master.template and not x.template and x.target and not re.search(link_pattern(x.target) + r"$", new_ref.split(" {{AD|", 1)[0].split(" {{Subtitles|", 1)[0]):
                         if o.master.template != "Film" and re.sub(r"\[\[(.*?)( \(.*?\))]]", "[[\\1\\2|\\1]]", f'"[[{x.target}]]') not in new_ref:
                             print(f"Skipping {link[0]} due to extraneous text ({ref_length} more characters)")
                     elif link_w_quotes.startswith('"') and link_w_quotes.endswith('"') and ref_length > 5:
@@ -207,7 +219,7 @@ def handle_reference(full_ref, ref: str, page: Page, new_text, types, appearance
                 elif o:
                     found.append(o.master)
                 elif x.mode == "Basic":
-                    new_links.append((link[0], prepare_basic_url(x)))
+                    new_links.append((link[0], prepare_basic_url(x, real_or_bts)))
 
         for ot, ni in new_links:
             new_ref = new_ref.replace(ot, swap_parameters(ni))
@@ -242,12 +254,11 @@ def handle_reference(full_ref, ref: str, page: Page, new_text, types, appearance
                         new_templates.append((t, flag, ItemId(o.master.original_printing, o.master.original_printing, False), []))
                     elif t != (o.master.original.replace(f"|int={page.title()}|", "|").replace(f"|int={page.title()}" + "}", "}") if media else o.master.original):
                         ex = []
-                        if "|author=" in t:
-                            ex += [r[0] for r in re.findall(r"(\|author=(\[\[.*?\|.*?]])?.*?)[|}]", t)]
-                        if "|date=" in t:
-                            ex += re.findall(r"(\|date=.*?)[|}]", t)
-                        if "|quote=" in t:
-                            ex += re.findall(r"(\|quote=.*?)[|}]", t)
+                        for k in WEB_PARAMETER_ORDER:
+                            if k == "author" and "|author=" in t:
+                                ex += [r[0] for r in re.findall(r"(\|author=(\[\[.*?\|.*?]])?.*?)[|}]", t)]
+                            elif f"|{k}=" in t:
+                                ex += re.findall(r"(\|" + k + "=.*?)[|}]", t)
                         new_templates.append((t, flag, o, ex))
                 else:
                     unknown_templates.append(x)

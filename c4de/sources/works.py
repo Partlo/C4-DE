@@ -2,15 +2,9 @@ import re
 from typing import List, Dict, Tuple
 
 from c4de.common import log as _log
-from c4de.sources.cleanup import EXTRA
+from c4de.sources.cleanup import EXTRA, POSSIBLE_WORK_HEADERS
 from c4de.sources.domain import Item, ItemId, SectionItemIds, FinishedWorks, SectionComponents, PageComponents
 from c4de.sources.extract import extract_item, convert_issue_to_template, swap_parameters
-from c4de.sources.reference import ensure_unique_references
-from pywikibot import showDiff
-
-WORKS = ["Bibliography", "Discography", "Filmography", "Gameography", "Other works"]
-
-POSSIBLE_HEADERS = ["works", "works", "credits", "voice work"]
 
 GAMES = ["Kinect Star Wars", "Star Wars Arcade", "Star Wars Battlefront", "Star Wars Battlefront II",
          "Star Wars Battlefront: Elite Squadron", "Star Wars Battlefront: Renegade Squadron", "Star Wars Chess",
@@ -61,7 +55,7 @@ def match_person_header(header: str):
     if h == "awards" or h == "awards and nominations":
         return "Awards"
 
-    if h.replace("star wars", "").strip() in POSSIBLE_HEADERS:
+    if h.replace("star wars", "").strip() in POSSIBLE_WORK_HEADERS:
         return "Works"
     elif h == "bibliography":
         return "Bibliography"
@@ -117,6 +111,7 @@ def handle_table(lines, columns: list, types, data: List[Item], name="Target"):
     for k, v in replacements.items():
         sx = sx.replace(v, k)
     sx = re.sub(r"(\[(tab|ref)[0-9]+]) ?\|(?!\|)", "\\1 ", sx)
+    sx = re.sub(r"\n\|(?![ -])", "\n<SPLIT>", sx)
     sx = re.sub(r"\|?\|((row|col)span=\"?[0-9]+\"? ?)(( ?\[(tab|ref)[0-9]+])*) *?\|?(?!\|)", "||\\3 \\1 ", sx)
     sx = re.sub(r"(ROWSTART=)?((row|col)span=\"?[0-9]+\"? ?)(( ?\[(tab|ref)[0-9]+])*) *?\|?(?!\|)", "\\1\\4 \\2 ", sx)
     sx = re.sub(r"(\|\||ROWSTART=) ?((\[tab[0-9]+] ?)+?)\|(?!\|)", "\\1\\2", sx)
@@ -136,7 +131,7 @@ def handle_table(lines, columns: list, types, data: List[Item], name="Target"):
             if p == "<SPLIT>":
                 continue
             current = f"{current}{p}"
-            if bracket_or_brace_count(current) <= 0:
+            if current and current.replace("<newline>", "").strip() != "|" and bracket_or_brace_count(current) <= 0:
                 corrected.append(current)
                 current = ""
 
@@ -203,6 +198,12 @@ def handle_table_row(original, corrected, replacements, columns: list, types, da
             css += replacements[x]
         for k, r in replacements.items():
             v = v.replace(k, r)
+        while v.endswith("<newline>"):
+            v = v[:-9]
+        if v.replace(" ", "").replace("<newline>", "").strip().replace("||", "|") == "|":
+            v = ""
+        if v.startswith("|"):
+            v = v[1:]
         if i < len(columns):
             values[columns[i]] = (i, v, css)
         else:
@@ -211,6 +212,7 @@ def handle_table_row(original, corrected, replacements, columns: list, types, da
     t = []
     x2 = re.search("<!-- Override: (.*?) -->", original)
     override = x2.group(1) if x2 else ''
+    notes = ""
     for c in sorted(values, key=lambda a: a != "Title"):
         i, v, css = values[c]
         x1 = re.search(r'( ?(<ref.*?>)?(<small>)? ?' + EXTRA + '.*?$)', v)
@@ -218,8 +220,11 @@ def handle_table_row(original, corrected, replacements, columns: list, types, da
         if extra:
             v = v.replace(extra, '').strip()
 
-        vx = re.sub(r"'*\[\[(.*?)(\|.*?)?]]'* (-|&.dash;) \"\[\[(.*?)(\|.*?)?]]\"?", "{{StoryCite|book=\\1|story=\\4}}", v)
-        vx = re.sub(r"('*\[\[.*?]]'*) \(with .*?\)", "\\1", vx)
+        vx = re.sub(r"'*\[\[(.*?)(\|.*?)?]]'* ?(-|&.dash;) ?\"\[\[(.*?)(\|.*?)?]]\"?", "{{StoryCite|book=\\1|story=\\4}}", v)
+        y = re.search(r"('*\[\[.*?]]'*)( \(?with \(?(.*?)\))", vx)
+        if y:
+            notes = "with " + y.group(3)
+            vx = vx.replace(y.group(2), "")
         refs = []
         if "<ref" in vx:
             refs = [x[0] for x in re.findall("(<ref( name=[^\n/>]+?)?(>.*?</ref>|/>))", vx)]
@@ -228,7 +233,6 @@ def handle_table_row(original, corrected, replacements, columns: list, types, da
         for z in split_issue_range(vx):
             tx = extract_item(convert_issue_to_template(z), False, name, types)
             if tx and not tx.invalid:
-                tx.override_date = override
                 tx.extra += "".join(refs)
                 t.append(tx)
         if t:
@@ -237,12 +241,13 @@ def handle_table_row(original, corrected, replacements, columns: list, types, da
         original = re.sub(r"((\[tab[0-9]+]) ?)+", "\\1| ", original)
         tx = Item(original, "General", False, invalid=True)
         tx.unknown_row = True
-        tx.override_date = override
-        tx.date = (values["Year"][1] if "Year" in values else "").replace("[", "").replace("]", "")
+        tx.date = (values["Year"][1] if "Year" in values else "").replace("[", "").replace("]", "").strip()
         t.append(tx)
 
     for tx in t:
+        tx.override_date = override
         tx.columns = values
+        tx.notes = notes
         data.append(tx)
     return t
 
@@ -253,20 +258,20 @@ def handle_combined_works(results: FinishedWorks):
 
     biblio, disco, films, games, other = [], [], [], [], []
     for o in results.top_level.found:
-        if o.master.tv:
+        if o.master.tv or o.master.template == "Film":
             films.append(o)
         elif o.master.master_page == "Soundtracks":
             disco.append(o)
-        elif o.master.magazine:
-            biblio.append(o)
-        elif o.master.template == "StoryCite" or o.master.ab:
+        elif o.master.magazine or o.master.ab:
             biblio.append(o)
         elif o.master.target and "audiobook)" in o.master.target:
             biblio.append(o)
-        elif "video game" in o.master.target or o.master.target in GAMES:
+        elif o.master.template in ["StoryCite", "CWACite", "Tales", "Template:IDWAdventures-2017", "Template:IDWAdventures-2020"]:
+            biblio.append(o)
+        elif o.master.target and "video game" in o.master.target or o.master.target in GAMES:
             games.append(o)
         elif (not o.master.template and (o.master.master_page == "Appearances/Canon" or o.master.master_page == "Appearances/Legends")
-              and re.search(r"^\[\[(.*?)( \([0-9]+\))? ([0-9]+)\|''\1''\2 \3]]$", o.master.original)):
+              and re.search(r"^\[\[(.*?) ((\([0-9]+\) )?[0-9]+)\|''\1'' \2]]$", o.master.original)):
             biblio.append(o)
         else:
             other.append(o)
@@ -297,8 +302,16 @@ def build_date(o: ItemId, years):
         full_date = o.current.override_date
     elif o.current.original_date and (o.current.unknown or not o.master.has_date()):
         full_date = o.current.original_date
+    elif o.current.unknown_row or o.current.unknown:
+        full_date = "Unknown"
+        if o.current.date:
+            full_date = o.current.date
+        elif len(o.current.columns.get("Year", ())) == 3:
+            _, v, _ = o.current.columns["Year"]
+            full_date = v or "Unknown"
     else:
         full_date = o.master.date or "Unknown"
+    full_date = full_date.replace("[", "").replace("]", "")
     d = re.sub(r"^([12][0-9]{3})-.*?$", "\\1", full_date)
     if full_date.startswith("19") or d.startswith("20"):
         if d not in years:
@@ -307,15 +320,19 @@ def build_date(o: ItemId, years):
         dxs = full_date.replace('-', '').replace("X", "9")
         if dxs.isnumeric():
             d = f"data-sort-value={dxs} | {d}"
-    return d
+    return f" {d}" if "|" not in d and not d.startswith(" ") else d
 
 
-def build_item_text(o: ItemId, final_items, final_without_extra, log):
+def build_item_text(o: ItemId, notes, final_without_extra, log):
     zt = o.current.original if o.use_original_text else o.master.original
     if o.master.is_card_or_toy():
         set_name = o.master.parent if o.master.parent else o.master.target
         if set_name:
-            if o.master.set_format_text:
+            if o.current.template == "SWCT":
+                zt = o.master.original if o.master.original else o.current.original
+                if "|parent=1" not in zt:
+                    zt = zt.replace("}}", "|parent=1}}")
+            elif o.master.set_format_text:
                 zt = f"[[{set_name}|{o.master.set_format_text}]]"
             elif " (" in set_name:
                 a, _, _ = set_name.partition(" (")
@@ -332,19 +349,19 @@ def build_item_text(o: ItemId, final_items, final_without_extra, log):
     while zt.count("|subset=") > 1:
         zt = re.sub(r"(\|subset=.*?)\1", "\\1", zt)
     if o.current.extra:
-        zt = f"{zt}{o.current.extra}"
+        zt = f"{zt} {o.current.extra}".strip()
 
     zn = swap_parameters(zt).replace("–", "&ndash;").replace("—", "&mdash;").replace("  ", " ")
     zn = re.sub(r" \{\{(Ab|Reprint|Crp|Un)(\|.*?)?}}", "", zn)
     zn = re.sub(r"\|(audiobook|reprint|parent)=.*?(\|.*?)?}}", "\\2}}", zn)
-    if zn in final_without_extra:
+    zn = re.sub(r"(\|int=.*?)}}", "\\1|simple=1}}", zn)
+    if f"{zn}{notes}" in final_without_extra:
         if log:
             print(f"Skipping duplicate {zn}")
         return None
 
-    final_items.append(o)
     final_without_extra.append(zn)
-    return zt
+    return zn
 
 
 def build_works_section(pieces: list, results: PageComponents, works: FinishedWorks, log, full_text, media_cat):
@@ -402,30 +419,61 @@ def add_awards_if_necessary(pieces, results: PageComponents):
 EXPECTED_ORDER = ["Year", "Title", "Format", "Role(s)", "Contribution(s)"]
 
 
+def check_for_contribution(extra):
+    if extra:
+        if "{{C|" in extra:
+            x = re.search(r"\{\{C\|(.*?)}}", extra)
+            if x:
+                return x.group(1)
+    return None
+
+
 def build_works_table(name, section: SectionItemIds, full_text, log: bool, has_infobox: bool):
     if section is None or not section.found:
         return None
 
     found = sorted(section.found, key=lambda a: (a.sort_date(), a.master.sort_mode, not a.master.is_appearance, 10000 if a.current.override_date else (a.master.index or 100000), a.sort_text()))
+    # for a in found:
+    #     print(a.sort_date(), a.master.sort_mode, not a.master.is_appearance, 10000 if a.current.override_date else (a.master.index or 100000), a.sort_text(), a.current.original, a.master.original)
 
     final_without_extra = []
-    final_items = []
     rows = []
     years = []
     columns = ["Year", "Title"]
     row_data = []
     targets = []
+    has_notes = False
     for o in found:
         row_pieces = {}
         for k, (i, v, css) in o.current.columns.items():
             if k not in columns:
                 columns.append(k)
-            row_pieces[k] = f"{css} {v}".strip().replace("<newline>", "\n")
+            vx = f"{css} " + v.replace("<newline>", "\n").strip()
+            if vx.count("\n") >= 1:
+                vx += "\n"
+            row_pieces[k] = vx
+
+        if len(columns) == 2 and "Contribution(s)" not in columns:
+            cvx = check_for_contribution(o.current.extra)
+            if cvx:
+                columns.append("Contribution(s)")
+                row_pieces["Contribution(s)"] = cvx
+                o.current.extra = ""
+        elif len(columns) > len(row_pieces):
+            cvx = check_for_contribution(o.current.extra)
+            if cvx:
+                row_pieces["Contribution(s)"] = cvx
+                o.current.extra = ""
+
+        if o.current.notes:
+            has_notes = True
+            row_pieces["Notes"] = row_pieces.get("Notes", "") + " " + o.current.notes
+        notes = row_pieces.get("Notes", o.current.notes)
 
         dx = build_date(o, years)
         if dx and o.current.override_date:
             dx += f"<!-- Override: {o.current.override_date} -->"
-        if "<ref" in row_pieces.get("Year", ""):
+        if "<ref" in row_pieces.get("Year", ()):
             ref = re.search("(<ref name.*?(/>|</ref>))", row_pieces["Year"])
             if ref:
                 dx += ref.group(1)
@@ -435,7 +483,10 @@ def build_works_table(name, section: SectionItemIds, full_text, log: bool, has_i
             row_data.append(row_pieces)
             targets.append(None)
         else:
-            row_pieces["Title"] = build_item_text(o, final_items, final_without_extra, log)
+            new_text = build_item_text(o, notes, final_without_extra, log)
+            if not new_text:
+                continue
+            row_pieces["Title"] = new_text
             row_data.append(row_pieces)
             targets.append(o.master.target)
     if not has_infobox and len(columns) == 2:
@@ -451,6 +502,9 @@ def build_works_table(name, section: SectionItemIds, full_text, log: bool, has_i
                 rx = (targets[i] or f"Work-{i + 1}").split(" (")[0]
                 row_data[i]["Contribution(s)"] += f"<ref name=\"{rx}\">{row_data[0]['Title']}</ref>"
 
+    if has_notes and "Notes" not in columns:
+        columns.append("Notes")
+
     sorted_cols = sorted(columns, key=lambda a: EXPECTED_ORDER.index(a) if a in EXPECTED_ORDER else (20 + columns.index(a)))
     if "Series" in sorted_cols and "Title" in sorted_cols:
         sorted_cols.remove("Series")
@@ -459,8 +513,14 @@ def build_works_table(name, section: SectionItemIds, full_text, log: bool, has_i
         if px.get("Unknown"):
             row = px["Unknown"]
         else:
-            row = " || ".join([px.get(k, "") for k in sorted_cols])
-        rows.append("|-\n|" + row.rstrip().replace("  ", " "))
+            row_values = [px.get(k, "") for k in sorted_cols]
+            row = " || ".join(row_values)
+            if "<ref" in row and "<ref" not in row_values[-1]:
+                row = re.sub(r"^(.*)(<ref.*?(/>|</ref>))(.*?)( ?(\|\| )+)?$", "\\1\\4\\2\\5", row)
+        row = row.rstrip().replace("  ", " ")
+        row = row.replace("\n ||", "\n||")
+        row = row.replace("|| *", "||\n*").replace(" <ref", "<ref")
+        rows.append("|-\n|" + row)
 
     new_text = [
         "{| {{WorksTable}}",

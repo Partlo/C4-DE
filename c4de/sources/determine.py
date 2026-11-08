@@ -225,6 +225,7 @@ def match_issue_item(o: Item, data, site, by_target: Dict[str, List[Item]], othe
         elif by_target.get(o.parent):
             parent = by_target[o.parent][0]
             x = ItemId(o, parent, True, False, by_parent=True)
+            x.current.unknown = True
     if x:
         return x
     if o.target == o.parent and by_target.get(o.parent) and o.text and o.text.replace("'", "") != o.target:

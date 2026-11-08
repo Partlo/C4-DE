@@ -540,7 +540,7 @@ def load_full_appearances(site, types, log, canon_only=False, legends_only=False
                 x.is_abridged = "abridged audiobook" in x.original and "unabridged" not in x.original
                 x.is_audiobook = not ab and ("audiobook)" in x.original or x.target in AUDIOBOOK_MAPPING.values() or i['audiobook'])
                 x.german_ad = x.target and "German audio drama" in x.target
-                x.index = i['index']
+                x.index = i['index'] + (5000 if (is_extra and x.is_audiobook) else 0)
                 if x.template == "SchAdv" or x.template == "EpIAdv":
                     x.original = f"''[[{x.target}]]''"
                 if "Crossover" in i['page'] or "LEGO" in i['page']:

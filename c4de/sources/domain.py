@@ -92,6 +92,7 @@ class Item:
 
         # Works
         self.columns = {}
+        self.notes = ""
         self.unknown_row = False
 
         # Timeline and indexing
@@ -285,6 +286,10 @@ class ItemId:
             return self.current.override_date
         elif self.current.original_date and (self.current.unknown or not self.master.date):
             return self.current.original_date
+        if not self.master.date and self.current.columns.get("Year"):
+            _, vx, _ = self.current.columns["Year"]
+            if vx:
+                return vx.replace("[", "").replace("]", "").strip()
         return self.master.date
 
     def sort_text(self):

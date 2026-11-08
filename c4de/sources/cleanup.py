@@ -7,6 +7,7 @@ from c4de.sources.infoboxer import handle_infobox_on_page
 
 
 WORK_HEADERS = ["Works", "Bibliography", "Discography", "Filmography", "Gameography", "Other works"]
+POSSIBLE_WORK_HEADERS = ["works", "works", "credits", "voice work", "contributions"]
 REPLACEMENTS = [
     ("Apearance", "Appearance"), ("Appearence", "Appearance"), ("Souces", "Sources"),  ("referneces", "references"),
     ("=Source=", "=Sources="), ("===Non-canonical appearances===\n*", "===Non-canon appearances===\n*"),
@@ -14,6 +15,7 @@ REPLACEMENTS = [
     ("==Work==", "==Works=="), ("==Traits and personality==", "==Personality and traits=="),
     ("==Media==\n*{{ISBN|", "==Media==\n===Editions===\n*{{ISBN|"),
     ("\n==Back-cover summary==\n", "\n===Back-cover summary===\n"),
+    ("{{Prettytable|class=work-table}}", "{{WorksTable}}"),
     ("&#40;&#63;&#41;", "(?)"), ("<nowiki>|</nowiki>", "&#124;"), ("†", "&dagger:"), ("<br>", "<br />"),
     ('">*{{', '">{{'), (">*''[[", ">''[["), (">*[[", ">[["), (">'>{{", ">{{"), ("|Url=", "|url="),
     ("{{Scrollbox", "{{ScrollBox"), ("{{scrollbox", "{{ScrollBox"), ("{{mO}}", "{{Mo}}"), ("{{MO}}", "{{Mo}}"),
@@ -25,7 +27,7 @@ REPLACEMENTS = [
     ("{{C|Mentioned only}}", "{{Mo}}"), ("{{C|Cover only}}", "{{Co}}"), ("{{C|Hologram only}}", "{{Hologram}}"),
     ("{{C|Voice only}}", "{{Vo}}"), ("{{C|Pictured only}}", "{{Po}}"), ("{{C|Picture only}}", "{{Po}}"),
     ("{{InvalidCategory}}", ""), ("{{IntroMissingTitle}} ", ""), ("{{IntroMissingTitle}}\n", ""),
-    ("{{App|characters=", "{{App\n|characters="), ("{{MissingWorks}}", ""), ("{{WorksNeedReview}}", ""),
+    ("{{App|characters=", "{{App\n|characters="), ("{{MissingWorks}}", ""),
     ("<onlyinclude>\n{{Incomplete_app}}", "{{IncompleteApp}}\n<onlyinclude>"),
     ("<onlyinclude>\n{{IncompleteApp}}", "{{IncompleteApp}}\n<onlyinclude>"),
     ("{{C|non-canon|reprint=1}}", ""), ("{{Crawl|imo=1}}", "{{ImoCrawl}}"),
@@ -36,6 +38,7 @@ REPLACEMENTS = [
 
     ("Millenium", "Millennium"), ("Milennium", "Millennium"), ('[[Old Friends Not Forgotten]]s', '[[Old Friends Not Forgotten]]'),
     ("The Empire Strike Back", "The Empire Strikes Back"),
+    (" (Disney Gallery: The Mandalorian)}}", "}}"),
 
     ("''[[Order 66: A Republic Commando Novel]]''", "''[[Republic Commando: Order 66]]''"),
     ("''[[Republic Commando]]''", "[[Star Wars: Republic Commando (novel series)|''Star Wars: Repbulic Commando'']]"),
@@ -82,6 +85,7 @@ def initial_cleanup(target: Page, all_infoboxes, before: str=None, infobox_log=T
     now = datetime.now()
     if not before:
         before = target.get(force=True)
+    original_text = f"{before}"
     has_subpage = False
     if "{{SourcesPage" in before:
         subpage = Page(target.site, f"{target.title()}/Sources")
@@ -177,11 +181,15 @@ def initial_cleanup(target: Page, all_infoboxes, before: str=None, infobox_log=T
         before = re.sub(r"<[Rr]efe?rences ?/ ?>", "{{Reflist}}", before)
 
     before = re.sub(r"== ?'*Star Wars'* ([Ff]ilmography|[Bb]ibliography|[Dd]iscography|[Gg]ameography|[Ww]orks?) ?==", "==\\1==", before)
-    if "{{Top|rwp" in before and "==Sources==" in before and "{{Prettytable" not in before:
-        for k in WORK_HEADERS:
-             if f"=={k.lower()}==" not in before.lower():
-                if not any(s != k and f"=={s.lower()}==" in before.lower() for s in WORK_HEADERS):
-                    before = before.replace("==Sources==", f"=={k}==")
+    if "{{Top|rwp" in before and "==Sources==" in before and "{{Prettytable" not in before and "{{WorksTable" not in before and "{{MissingWorks}}" not in original_text:
+        needs_works = True
+        for x in re.findall("==+(.*?)==+", before):
+            h = x.lower().strip().replace("'", "").replace("-", " ").replace("star wars", "")
+            if h in POSSIBLE_WORK_HEADERS:
+                needs_works = False
+                break
+        if needs_works:
+            before = before.replace("==Sources==", f"==Works==")
 
     # converting HTML dashes to the characters for ease of parsing
     while re.search(r"\[\[(?!File:)([^\[\]{}\n]+?)&[mn]dash;([^\[\]{}\n]+?)]]", before):
@@ -195,6 +203,7 @@ def initial_cleanup(target: Page, all_infoboxes, before: str=None, infobox_log=T
     # removing work= parameters and reordering parameters according to priority
     before = re.sub(r"(\{\{((?!([wW]ebCite|OfficialSite))[^{}\n])*?\|[^{}\n]+?)\|work=(\[\[[^]]+\|.*?]])?.*?(\|.*?)?}}", "\\1\\4}}", before)
     before = re.sub(r"(\{\{[A-z]+)(\|url=[^\n{}]+?)(\|(subdomain|uk|lang)=[^\n{}]+?)(\|[^\n{}]*?)?}}", "\\1\\3\\2\\5}}", before)
+    before = re.sub(r"(\|url=)/([A-z0-9]+)", "\\1\\2", before)
     before = re.sub(r"(\|set=.*?)(\|subset=.*?)(\|stext=.*?)(\|.*?)?}}", "\\1\\3\\2\\4}}", before)
     before = re.sub(r"(\{\{([A-z_ ]+)\|(set=)?[^|=\n}]+?)(\|link=[^|\n}]+?)(\|cardname=[^|\n}]+?)(\|[^\n}]*?)?}}", "\\1\\5\\4\\6}}", before)
 
@@ -334,6 +343,9 @@ def do_final_replacements(new_txt, replace, is_status):
     new_txt = new_txt.replace("BOOKDATE", "date")
     new_txt = re.sub(r"(==(Sources|Appearances)==)\n\n(===Non-canon (appearances|sources)===)", "\\1\n\\3", new_txt)
 
+    # if "{{Top|rwp" in new_txt and "<ref" not in new_txt and "{{Citation}}" not in new_txt:
+    #     new_txt = re.sub(r"(\{\{Top(\|.*?)?}})\n", "\\1\n{{Citation}}\n", new_txt)
+
     while replace:
         # restoring m/n dashes in wikilinks
         new_txt2 = re.sub(r"(\[\[(?!File:)[^\[\]|\n]+)&mdash;", "\\1—", new_txt)
@@ -372,6 +384,7 @@ def do_final_replacements(new_txt, replace, is_status):
         new_txt2 = new_txt2.replace("[[Ochi]] of Bestoon", "[[Ochi|Ochi of Bestoon]]")
         new_txt2 = new_txt2.replace("[[Battle station/Legends|battlestation", "[[Battle station/Legends|battle station")
         new_txt2 = new_txt2.replace("[[Battle station/Legends|Battlestation", "[[Battle station/Legends|Battle station")
+        new_txt2 = new_txt2.replace("abridged audiobook]] {{C|abridged}}", "abridged audiobook]]")
         if "{{more" in new_txt2.lower():
             new_txt2 = re.sub(r"\{\{[Mm]ore[Ss]ources}}\n+}}", "}}\n{{MoreSources}}", new_txt2)
         replace = new_txt != new_txt2

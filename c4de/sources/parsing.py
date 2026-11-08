@@ -5,14 +5,14 @@ from pywikibot import Page
 from typing import List, Tuple, Dict, Set
 
 from c4de.common import build_redirects, fix_redirects, fix_disambigs, log_time, log as _log
-from c4de.sources.cleanup import initial_cleanup, EXTRA
+from c4de.sources.cleanup import initial_cleanup, EXTRA, WORK_HEADERS
 from c4de.sources.domain import Item, FullListData, PageComponents, SectionComponents, SectionLeaf
 from c4de.sources.extract import extract_item, convert_issue_to_template, is_nav_or_date_template, is_nav_template
 from c4de.sources.external import is_official_link
 from c4de.sources.media import match_header, check_for_cover_image, COVER_GALLERY_MEDIA, \
     SUBSECTIONS, add_plot_template, rearrange_sections, combine_sections
 from c4de.sources.reference import handle_reference
-from c4de.sources.works import handle_table, match_person_header, WORKS, prepare_columns, build_normal_table
+from c4de.sources.works import handle_table, match_person_header, prepare_columns, build_normal_table
 
 BY_INDEX = "Use Master Index"
 UNCHANGED = "Leave As Is"
@@ -255,7 +255,7 @@ def prepare_for_parsing(results: PageComponents, lines: list, master_header, red
 def parse_data(results: PageComponents, lines: list, master_header, redirects, disambigs, types, remap, extra, unknown, log, works=False):
     section_text, after = prepare_for_parsing(results, lines, master_header, redirects, disambigs, remap, extra)
     result = parse_section(section_text, types, "Appearances" in master_header, unknown, after, log, master_header, results.person, works)
-    if log:
+    if log or works:
         _log(f"{master_header}: {len(result.items)} --> {len(set(i.unique_id() for i in result.items))}")
     if master_header == "Collections":
         results.collections = result
@@ -365,10 +365,9 @@ def build_page_sections(target: Page, text: str, results: PageComponents, redire
             section.header_line = MASTER_STRUCTURE[master_header]
             valid["References"] = [section]
             nav_lines += remove_nav_templates(section, types)
-        elif results.person and master_header in WORKS:
-            parse_data(results, section.lines, master_header, redirects, disambigs, types, remap, extra, unknown, log, works=True)
-        elif results.person and master_header == "Works":
+        elif results.person and master_header in WORK_HEADERS:
             process_work_section(results, section, master_header, redirects, disambigs, types, remap, extra, unknown, log)
+            # parse_data(results, section.lines, master_header, redirects, disambigs, types, remap, extra, unknown, log, works=True)
         elif results.person and master_header == "Awards":
             fix_section_redirects(section, redirects, header, disambigs, remap, False)
             results.redirects_fixed.add(header)
@@ -470,11 +469,11 @@ def process_subsections(master_header: str, section: SectionLeaf, results: PageC
 
         ms_header = match_header(sx, results.infobox)
         if ms_header:
-            if ms_header != sx:
+            if ms_header != sx and ms_header != master_header:
                 section.subsections[ms_header] = section.subsections.pop(sx)
                 section.subsections[ms_header].name = ms_header
                 section.subsections[ms_header].header_line = f"==={ms_header}==="
-                sx = f"{master_header}"
+                sx = f"{ms_header}"
 
             if ms_header in SUBSECTIONS.get(master_header, []) or ms_header == master_header:
                 continue
@@ -538,7 +537,7 @@ def parse_section(section: str, types: dict, is_appearances: bool, unknown: list
         section = re.sub(r"\|- ?(bg|align)?.*?\n(\|- ?\n)*", "|-\n", section)
         while re.search(r"(\|- *\n\|[^-}\n].*?)\n(\|[^-}\n].*?)\n", section):
             section = re.sub(r"(\|- *\n\|[^-}\n].*?)\n(\|[^-}\n].*?)\n", "\\1\\2\n", section)
-        section = re.sub(r"\n\|- *(align.*?)?\n\|(?!})", "\nROWSTART=", section)
+        section = re.sub(r"\n\|- *(align.*?)?\n\|\|?(?!})", "\nROWSTART=", section)
 
     in_table, table_rows, current_row = False, [], ""
     for s in section.splitlines():
@@ -645,9 +644,8 @@ def process_work_section(results: PageComponents, section: SectionLeaf, master_h
     sub_headers = set(section.subsections.keys())
     for sx in sub_headers:
         sxh = match_person_header(sx)
-        if sxh in WORKS:
-            parse_data(results, section.subsections[sx].lines, sxh, redirects, disambigs, types, remap, extra, unknown, log, True)
-            section.subsections.pop(sx)
+        parse_data(results, section.subsections[sx].lines, sxh, redirects, disambigs, types, remap, extra, unknown, log, True)
+        section.subsections.pop(sx)
 
     if section.lines:
         parse_data(results, section.lines, master_header, redirects, disambigs, types, remap, extra, unknown, log, True)

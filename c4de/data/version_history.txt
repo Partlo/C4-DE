@@ -289,3 +289,14 @@
 **Optimized ref replacement logic to eliminate stubborn decade-old pipelinks
 **Reference naming logic now handles TORcite, and drops parentheticals if possible
 **Series and story arcs used in references are flagged with {{Tl|SeriesRef}}
+*'''4.9.0''': November 4, 2026
+**Parser function for MediaWiki tables
+**First attempts at expanding Engine analysis to RWP articles; features Works table optimization, birth/death field correction, and general page cleanup common to all articles
+**Analysis can handle all five Works sub-tables, and will attempt to sort plain Works lists (and Sources with no Works) into appropriate subsections or flag the new table as {{Tl|WorksNeedsReview}}
+**RWP articles without Works sections will be flagged with {{Tl|MissingWorks}}, as well as {{Tl|IntroMissingTitle}} when relevant
+**Reworked external links ordering to more closely adhere to priority hierarchy
+*'''4.9.1''': November 8, 2026
+**Continued work on RWP cleanup
+**Renamed MediaCat and implemented WorksTable
+**Overhauled external link ordering and classification
+**Fixed repost detection for Official Clip videos

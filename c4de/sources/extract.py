@@ -5,7 +5,7 @@ from typing import Optional
 from c4de.common import re_if
 from c4de.sources.domain import Item
 
-IGNORE_TEMPLATES = ["BookCite", "=", "Subtitles", "PAGENAME", "Planetnamia", "GalaxyMapHyperlanes", "LegendsSystemPlacement", "SliceRegion", "Battlenamia"]
+IGNORE_TEMPLATES = ["BookCite", "=", "Subtitles", "PAGENAME", "WorksNeedsReview", "Planetnamia", "GalaxyMapHyperlanes", "LegendsSystemPlacement", "SliceRegion", "Battlenamia"]
 IGNORED_MODES = ["Nav", "Dates", "Logic", "Skip"]
 
 
@@ -160,7 +160,7 @@ CORE_SETS = {
 
 SIMPLE_REPLACEMENTS = [
     (" ", " "), ("|1=", "|"), ("|s=y", ""), ("{{'s}}", "'s"), ("{{'}}", "'"), ("{{!}}", "|"),
-    ("…", "&hellip;"), ("{{=}}", "="), ("|}}", "}}")
+    ("…", "&hellip;"), ("{{=}}", "="), ("|}}", "}}"), ("|simple=1", "")
 ]
 
 
@@ -702,6 +702,7 @@ def extract_fact_file(z: str, s: str, a: bool):
 
 
 def fix_insider_departments(name, template, types):
+    name = name.replace("''", "") if name else None
     if template == "InsiderCite" and name in types.get("Suffix:Departments", []):
         return f"{name} (department)"
     return name

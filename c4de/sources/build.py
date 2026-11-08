@@ -285,6 +285,9 @@ def build_normal_intro(page: Page, results: PageComponents, appearances: FullLis
                     title_found = True
                 elif f"{expected_title}'''" in ln.replace('"', '') or f"'''{expected_title}" in ln.replace('"', ''):
                     title_found = True
+                elif ln.startswith(expected_title):
+                    ln = f"'''{expected_title}'''" + ln[len(expected_title):]
+                    title_found = True
                 else:
                     a, b, c = expected_title.partition(" ")
                     title_found = f"'''{a} " in ln and f" {c}'''" in ln

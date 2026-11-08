@@ -301,25 +301,36 @@ def extract_date(text):
 
 
 def format_birth_death_field(v):
-    x = re.search(r"(\[*[A-z]+]*( [0-9][0-9]?]*)?,? \[\[[12][0-9][0-9][0-9]s?(#[0-9]+?)?\|.*?]])", v)
+    x = re.search(r"(^.*?)(\[*[A-z]+]*( [0-9][0-9]?]*)?,?(<ref.*?(/>|</ref>)|\[ref[0-9]+])? \[\[[12][0-9][0-9][0-9]s?(#[0-9]+?)?\|.*?]])", v)
     if not x:
-        x = re.search(r"(\[*[A-z]+]*( [0-9][0-9]?]*)?,? \[*[12][0-9][0-9][0-9]s?]?]?)", v)
+        x = re.search(r"(^.*?)(\[*[A-z]+]*( [0-9][0-9]?]*)?,?(<ref.*?(/>|</ref>)|\[ref[0-9]+])? \[*[12][0-9][0-9][0-9]s?]?]?)", v)
     if not x:
-        x = re.search(r"(\[*[A-z]+]* [0-9][0-9]?]*)", v)
+        x = re.search(r"(^.*?)(\[*[A-z]+]* [0-9][0-9]?]*)", v)
     if x:
-        d = x.group(1)
+        pre = x.group(1)
+        d = x.group(2)
         v = v.replace(d, "<DATE>")
-        y = re.search(r"(<DATE>,?(\[ref[0-9]*])?) (in )?(.*?)$", v)
-        if y and y.group(4):
-            if "[ref" in y.group(4) and "[ref" not in y.group(1):
-                z = re.search(r"(\[ref[0-9]*])", y.group(4))
-                v = d + z.group(1) + "<br />" + y.group(4)
-            elif "<ref" in y.group(4) and "<ref" not in y.group(1):
-                z = re.search(r"(<ref name.*?(</ref>|/>))", y.group(4))
-                v = d + z.group(1) + "<br />" + y.group(4)
-            else:
-                v = d + (y.group(2) or '') + "<br />" + y.group(4)
+        y = re.search(r"(<DATE>,?(\[ref[0-9]*]|<ref.*?(/>|</ref>))?)( (in )?|<br ?/?>)(.*?)$", v)
+        if y and y.group(6):
+            has_ref = "<ref" in y.group(1) or "[ref" in y.group(1)
+            z = None
+            if not has_ref and "[ref" in y.group(6):
+                z = re.search(r"(\[ref[0-9]*])", y.group(6))
+            elif not has_ref and "<ref" in y.group(6):
+                z = re.search(r"(<ref name.*?(</ref>|/>))", y.group(6))
+            v = pre + d + (z.group(1) if z else (y.group(2) or '')) + "<br />" + y.group(6)
         v = v.replace("<DATE>", d)
+    elif "<ref" in v or "[ref" in v:
+        x = re.search("^(.*?)<br ?/?>(.*?)$", v)
+        if x and "<ref" not in x.group(1) and "[ref" not in x.group(1):
+            y = None
+            if "[ref" in x.group(2):
+                y = re.search(r"(\[ref[0-9]+])", x.group(2))
+            elif "<ref" in x.group(2):
+                y = re.search(r"(<ref name=.*?)( ?/>|>.*?</ref>)", x.group(2))
+            if y:
+                v = x.group(1) + y.group(1) + "<br />" + x.group(2)
+
     return v
 
 

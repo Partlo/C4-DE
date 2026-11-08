@@ -1095,7 +1095,7 @@ class C4DE_Bot(commands.Bot):
 
     @staticmethod
     def flatten_text(t):
-        z = re.sub(r"<!--.*?-->", "", t.replace("&ndash;", "-").replace("&mdash;", "-").replace("—", "-").replace("—", "-")).replace("|coord=", "|coordinates=")
+        z = re.sub(r"<!--.*?-->", "", t.replace("&ndash;", "-").replace("&mdash;", "-").replace("—", "-").replace("—", "-")).replace("|coord=", "|coordinates=").replace("|notoc=1", "")
         while re.search(r"([\n[]File:[^ \n|\]\[]+) ", z):
             z = re.sub(r"([\n[]File:[^ \n|\]\[]+) ", "\\1_", z)
         z = re.sub(r"(\|book=.*?)(\|story=.*?)(\|.*?)?}}", "\\2\\1\\3}}", z.replace("\n", "").replace(" ", "")).replace("{{!}}", "|").replace("{{Journal|", "{{JournalCite|")
@@ -1253,8 +1253,8 @@ class C4DE_Bot(commands.Bot):
                 if x.title().lower().endswith(".ogg") or x.title().lower().endswith(".flac"):
                     audio1.append(x.title())
                 elif "screenshots of social media posts" in x.get():
-                    t = re.search("\{\{(Twitter|Instagram|Bluesky|Facebook|LinkedIn|TikTok|Threads)\|", x.get())
-                    d = re.search("\|date=(.*?)(\|.*?)?}}", x.get())
+                    t = re.search(r"\{\{(Twitter|Instagram|Bluesky|Facebook|LinkedIn|TikTok|Threads)\|", x.get())
+                    d = re.search(r"\|date=(.*?)(\|.*?)?}}", x.get())
                     social[x.title()] = {"template": t.group(1) if t else None, "date": d.group(1) if d else None}
                 else:
                     unused.append(x.title())
@@ -1364,7 +1364,7 @@ class C4DE_Bot(commands.Bot):
             current = "https://cdnvideo.dolimg.com/cdn_assets/02834527f17e4165d39a069a88161e5e330cd883.pdf"
             current_image = "https://lumiere-a.akamaihd.net/v1/images/star_wars_galaxy_map_4000x4000_20250625_ccff9272.jpeg"
             current_image = "https://lumiere-a.akamaihd.net/v1/images/star_wars_galaxy_map_4000x4000_20251009_3c4d0e08.jpeg"
-            x = re.search(r"<a.*?href=\"(.*?)\".*?title=\"Appendix of Star Systems", r.text)
+            x = re.search(r"<a.*?href=\"(.*?\.pdf)\".*?title=\"Appendix of Star Systems", r.text)
             if x and x.group(1) != current:
                 await self.text_channel(UPDATES).send(f"[New version of the Galaxy Map Appendix detected!]({x.group(1)})")
                 await self.text_channel("astrography").send(f"[New version of the Galaxy Map Appendix detected!]({x.group(1)})")
@@ -2153,8 +2153,7 @@ class C4DE_Bot(commands.Bot):
 
         if success and not already_archived:
             try:
-                template = "Databank" if m["site"] == "Databank" else site_data["template"]
-                self.add_urls_to_archive(template, target, archivedate)
+                self.add_urls_to_archive("Databank" if m["site"] == "Databank" else site_data["template"], target, archivedate)
                 include_archivedate = False
             except Exception as e:
                 await self.report_error(m["url"], type(e), e)
@@ -2165,11 +2164,11 @@ class C4DE_Bot(commands.Bot):
         if youtube:
             tx = f"Livestream Scheduled for {date}" if m.get('livestream') else "Video"
             t = f"New {tx} on the official {m['site']} YouTube channel"
-            x = re.search(r"\|.*?\|(Star Wars:? )?(.*?) ?&#124; ?(.*?) ?&#124; ?(Disney\+|Star Wars|@?Star ?Wars ?Kids) *}}", f)
+            x = re.search(r"\|.*?\|(Star Wars:? )?(.*?) ?&#124; ?(.*?) ?&#124; ?(Disney\+|Star Wars|@?Star ?Wars ?Kids) *}}", template)
             skip = (x and x.group(2) in REPOSTS) or f.endswith("Full Episode") or " Full Episode " in f or "Compilation" in f
             if not skip:
-                x = re.search(r"\|.*?\|.*? &#124; (Star Wars:? )?(Episode [IXV]+ ?-? ?)?(.*?)( \(Episode [IXV]+\))? ?&#124; ?(Disney\+|Star Wars|@?Star ?Wars ?Kids|Official Clip) *}}", f)
-                skip = (x and x.group(3) in REPOSTS) or f.endswith("Full Episode") or " Full Episode " in f or "Compilation" in f
+                x = re.search(r"\|.*?\|.*? &#124; (Star Wars:? )?(Episode [IXV]+ ?-? ?)?(.*?)( \(Episode [IXV]+\))? ?&#124; ?(Disney\+|Star Wars|@?Star ?Wars ?Kids|Official Clip) *}}", template)
+                skip = (x and x.group(3) in REPOSTS) or f.endswith("Full Episode") or " Full Episode " in f or "Compilation" in template
             if skip:
                 date = f"R: {date}"
                 t += " (Repost)"
