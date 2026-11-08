@@ -463,7 +463,7 @@ def build_works_table(name, section: SectionItemIds, full_text, log: bool, has_i
         rows.append("|-\n|" + row.rstrip().replace("  ", " "))
 
     new_text = [
-        "{| {{Prettytable|class=work-table}}",
+        "{| {{WorksTable}}",
         "! " + " !! ".join(sorted_cols),
         *rows,
         "|}",
@@ -493,7 +493,7 @@ def build_normal_table(name, found: List[Item]):
         rows.append("|-\n|" + row.rstrip())
 
     new_text = [
-        "{| {{Prettytable|class=work-table}}",
+        "{| {{Prettytable}}",
         "! " + " !! ".join(columns),
         *rows,
         "|}",

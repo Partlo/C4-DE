@@ -140,9 +140,9 @@ def find_media_categories(page: Page, media, check_audio):
             elif Category(page.site, f"Category:Audio files {t} {lc}s").exists():
                 audio_cat = f"|soundcat=Audio files {t} {lc}s"
     params = f"{image_cat}{audio_cat}"
-    if params and media:
-        params = f"|from=1{params}"
-    return f"{{{{Mediacat{params}}}}}" if params else None
+    # if params and media:
+    #     params = f"|from=1{params}"
+    return f"{{{{MediaCat{params}}}}}" if params else None
 
 
 def matches_category(ln, categories):
@@ -312,7 +312,7 @@ def build_final_text(pieces, otx, page: Page, results: PageComponents, disambigs
     starting_text = "\n".join(pieces)
     if results.media_cat:
         media_cat = None if results.media_cat == "Ignore" else results.media_cat
-    elif results.infobox in NO_MEDIA or "{{Mediacat" in otx:
+    elif results.infobox in NO_MEDIA or "{{MediaCat" in otx:
         media_cat = None
     elif not results.real and not results.media:
         media_cat = None
@@ -352,7 +352,8 @@ def build_final_text(pieces, otx, page: Page, results: PageComponents, disambigs
         elif key == "Links":
             media_cat = add_parsed_section(pieces, results.links, components.links, log, mc_section_name, results.real, False, None, media_cat)
         elif key == "Works":
-            media_cat = build_works_section(pieces, results, components.works, log, starting_text, media_cat)
+            # media_cat = build_works_section(pieces, results, components.works, log, starting_text, media_cat)
+            build_works_section(pieces, results, components.works, log, starting_text, None)
         elif key in results.sections:
             media_cat = build_other_section(pieces, results, components, key, header_line, media_cat, disambigs, remap, redirects, log)
 

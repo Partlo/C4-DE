@@ -98,14 +98,14 @@ def build_initial_components(target: Page, disambigs: list, all_infoboxes, bad_c
             flag.append(c.title())
 
     media_cat, stub = None, None
-    if "{{Mediacat" in before:
-        x = re.search(r"\{\{Mediacat.*?}}", before)
+    if "{{MediaCat" in before:
+        x = re.search(r"\{\{MediaCat.*?}}", before)
         media_cat = x.group(0) if x else None
     if real and media:
         if media_cat:
             before = before.replace(r"\n" + media_cat, "")
-            if "|from=1" not in media_cat:
-                media_cat = media_cat.replace("Mediacat", "Mediacat|from=1")
+            # if "|from=1" not in media_cat:
+            #     media_cat = media_cat.replace("MediaCat", "MediaCat|from=1")
         y = re.search(r"\{\{([A-z]+-)?[Ss]tub(\|.*?)?}}", before)
         if y:
             stub = y.group(0)
@@ -117,8 +117,8 @@ def build_initial_components(target: Page, disambigs: list, all_infoboxes, bad_c
     else:
         before = correct_header_templates(before, canon, non_canon)
 
-    if real and media and before.count(r"\n==") > 3 and "==External links==\n{{Mediacat" in before:
-        before = re.sub(r"(==External links==\n)\{\{Mediacat.*?\n", "\\1", before)
+    if real and media and before.count(r"\n==") > 3 and "==External links==\n{{MediaCat" in before:
+        before = re.sub(r"(==External links==\n)\{\{MediaCat.*?\n", "\\1", before)
 
     if target.title().startswith("User:") and "{{Top|legends=" in target.get():
         canon = True
@@ -527,14 +527,14 @@ def parse_section(section: str, types: dict, is_appearances: bool, unknown: list
     section = re.sub(r"\n\*\n\n", "\n\n", section)
     section = re.sub(r"(?<!Hamm) \((as .*?)\)", " {{C|\\1}}", section)
     section = re.sub(r"(>|\n\*)(<!--.*?)?['\"]*\[\[(.*?)(\|.*?)?]]['\"]* ?(-|—|&.dash;) ?['\"]*\[\[(.*?)(\|.*?)?]]['\"]*", "\\1\\2{{StoryCite|story=\\3|book=\\6}}", section)
-    section = section.replace("]]{{Mediacat", "]]\n{{Mediacat")
+    section = section.replace("]]{{MediaCat", "]]\n{{MediaCat")
 
     columns = []
     if is_table_section:
-        x = re.search(r"(\{\{Prettytable.*?(\n\|- (bg|align).*?)?\n)(\|.*?)\n\|-", section)
+        x = re.search(r"(\{\{(Works[Tt]able|Prettytable).*?(\n\|- (bg|align).*?)?\n)(\|.*?)\n\|-", section)
         if x:
-            section = section.replace(x.group(4), x.group(4).replace("|", "!"))
-        section = re.sub(r"(\{\{Prettytable.*?)\n\|- [a-z-]+=.*?\n", "\\1\n|-\n", section)
+            section = section.replace(x.group(5), x.group(5).replace("|", "!"))
+        section = re.sub(r"(\{\{(Works[Tt]able|Prettytable).*?)\n\|- [a-z-]+=.*?\n", "\\1\n|-\n", section)
         section = re.sub(r"\|- ?(bg|align)?.*?\n(\|- ?\n)*", "|-\n", section)
         while re.search(r"(\|- *\n\|[^-}\n].*?)\n(\|[^-}\n].*?)\n", section):
             section = re.sub(r"(\|- *\n\|[^-}\n].*?)\n(\|[^-}\n].*?)\n", "\\1\\2\n", section)

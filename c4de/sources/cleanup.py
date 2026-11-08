@@ -54,7 +54,7 @@ REPLACEMENTS = [
     ("''[[Star Wars: Star Destroyer Book and 3D Wood Model]]''", "''[[IncrediBuilds: Star Wars: Star Destroyer]]''"),
 ]
 
-EXTRA = r"\{+ ?(1st[A-z]*|[Cc]|V?[A-z][od]|[Bb]ts[Oo]nly|DLC|[Ll]n|[Cc]rp|[Uu]n|[Nn]c[ms]?|AD|[Aa]mbig|[Aa]dvert|[Oo]therlang|[Gg]ameVersion|[Ss]ilhouette|[Ss]imulation|[Mm]ap[Pp]oint|[Cc]osmetic|[Gg]amecameo|[Cc]odex|[Cc]irca|[Cc]orpse|[Rr]etc?o?n?|[Ff]lash(back)?|[Ii]?[Mm]o[Ff]lash|[Uu]nborn|[Gg]host|[Dd]el|[Hh]olo(cron|gram)|[Ii]mo|ID|[Rr]et|[Ss]im|[Vv]ideo|[Vv]ision|[Vv]oice|[Ww]reck|[Cc]utscene|[Ii]?m?o?[Cc]rawl) ?[|}]"
+EXTRA = r"\{+ ?(1st[A-z]*|AD|DLC|ID|V?[A-z][od]|[Aa]dvert|[Aa]mbig|[Bb]ts[Oo]nly|[Cc]|[Cc]irca|[Cc]odex|[Cc]orpse|[Cc]osmetic|[Cc]rp|[Cc]olorized|[Cc]utscene|[Dd]el|[Ff]lash(back)?|[Gg]ameVersion|[Gg]ame[Cc]ameo|[Gg]host|[Hh]olo(cron|gram)|[Ii]?[Mm]o[Ff]lash|[Ii]?m?o?[Cc]rawl|[Ii]mo|[Ll]n|[Ll]inerNotes|[Mm]ap[Pp]oint|[Mm]enuChange|[Nn]c[ms]?|[Oo]therlang|[Rr]etc?o?n?|[Ss]ilhouette|[Ss]im|[Ss]imulation|[Ss]ubtitles|[Uu]n|[Uu]nborn|[Vv]ideo|[Vv]ision|[Vv]oice|[Ww]reck) ?[|}]"
 
 
 def clean_references(before):
