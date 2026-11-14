@@ -24,7 +24,7 @@ def compare_cleaned(x, y, r1, s1="", r2=None, s2=""):
 
 def follow_redirect(o: Item, site, log):
     try:
-        if o.target:
+        if o.target and "wikipedia:" not in o.target.lower():
             p = Page(site, o.target)
             if p.exists() and p.isRedirectPage():
                 if log:

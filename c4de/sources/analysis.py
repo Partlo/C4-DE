@@ -319,7 +319,11 @@ def analyze_section_results(target: Page, results: PageComponents, appearances: 
     if results.person and not (results.original and "{{MissingWorks}}" in results.original):
         if works and works.num_items() > 0 and not new_src.found and not results.links.items:
             for sx in [works.top_level, works.biblio, works.disco, works.films, works.games, works.other]:
-                new_src.found += [o for o in sx.found if not any("uncredited" in v.lower() for k, (_, v, _) in o.current.columns.items())]
+                for o in sx.found:
+                    if not any("uncredited" in v.lower() for k, (_, v, _) in o.current.columns.items()):
+                        nx = ItemId(o.current.copy(), o.master, o.use_original_text)
+                        nx.current.extra = ""
+                        new_src.found.append(nx)
 
     handle_non_canon_items(results, new_apps, new_nca, new_src, new_ncs, log)
 
@@ -431,13 +435,21 @@ def handle_group_item(d: ItemId, o: Item, is_sources):
 
 def handle_item_result(d: ItemId, o: Item, name, is_appearances, is_sources, is_nc_section, infobox, page: Page,
                        results: PageComponents, data: FullListData, other: FullListData, unknown, collapse_audiobooks):
-    if o.mode != "Toys" and (is_official_product_page(o, results.real) or is_external_link(d, o, unknown, results.person)):
+    if o.template == "SW" and o.url and o.url.startswith("films/") and not results.real:
+        return ""
+    elif o.mode != "Toys" and (is_official_product_page(o, results.real) or is_external_link(d, o, unknown, results.person)):
         if d:
             o.master_text = d.master.original
-        if not (not results.real and o.template == "SW" and o.url and o.url.startswith("films/")):
+        return "links"
+    elif results.media and o.is_hyperspace_reprint():
+        return "links"
+    elif not d:
+        if o.template == "WebCite" or o.template == "WP" or "{{WP" in o.original:
             return "links"
-        return ""
-    elif d and name == "Collections":
+        else:
+            return "unknown"
+
+    if name == "Collections":
         if not (d.master.collection_type or d.master.master_page == "Appearances/Collections") or d.current.unknown:
             px = data.by_parent.get(d.master.target, []) + other.by_parent.get(d.master.target, [])
             if infobox == "MagazineDepartment" and not px:
@@ -447,12 +459,16 @@ def handle_item_result(d: ItemId, o: Item, name, is_appearances, is_sources, is_
                 d.current.unknown = True
                 unknown.append(o)
         return "found"
-    elif d and name == "Appearances" and d.master.master_page == "Appearances/Collections" and d.master.has_content:
+    elif name == "Appearances" and d.master.master_page == "Appearances/Collections" and d.master.has_content:
         return "wrong"
-    elif d and results.person and d.master.is_audiobook:
+    elif results.person and d.master.is_audiobook:
         return "found"
+    elif d.master.master_page == "Web/Repost":
+        return "links" if results.media else ""
+    elif d.master.master_page in ["Web/Target", "Web/Publisher"] or d.master.external:
+        return "links"
 
-    if d and not results.real:
+    if not results.real:
         if d.master.is_audiobook and not d.master.is_abridged and not d.master.german_ad and collapse_audiobooks:
             return ""  # ignore audiobooks
 
@@ -481,25 +497,11 @@ def handle_item_result(d: ItemId, o: Item, name, is_appearances, is_sources, is_
                             d.current.extra += " {{Nc}}"
                 return "non_canon"
 
-    if results.media and o.is_hyperspace_reprint():
-        return "links"
-    elif results.media and d and d.master.master_page == "Web/Repost":
-        return "links"
-    elif d and d.master.master_page in ["Web/Target", "Web/Publisher"]:
-        if not (not results.real and o.template == "SW" and o.url and o.url.startswith("films/")):
-            return "links"
-        return ""
-
-    if d:
-        if d.by_parent:
-            unknown.append(f"Parent: {o.original}")
-        elif d.current.unknown:
-            unknown.append(o)
-        return "found"
-    elif o.template == "WebCite" or o.template == "WP" or "{{WP" in o.original:
-        return "links"
-    else:
-        return "unknown"
+    if d.by_parent:
+        unknown.append(f"Parent: {o.original}")
+    elif d.current.unknown:
+        unknown.append(o)
+    return "found"
 
 
 def build_item_ids_for_section(page: Page, results: PageComponents, name, original: List[Item], data: FullListData,
@@ -663,10 +665,6 @@ def handle_groups(groups: Dict[str, List[ItemId]], data: FullListData, other: Fu
             for i in c:
                 i.current.unknown = True
             found += c
-        # if src and s in src.group_items:
-        #     src.group_items[s] += c
-        # elif src:
-        #     src.group_items[s] = c
 
         for i in c:
             if i.current.unknown:
@@ -755,6 +753,9 @@ WRONG = "Wrong"
 
 
 def determine_if_wrong(page: Page, o: Item, d: ItemId, real: bool, media: bool):
+    if d and d.master.external:
+        return None
+
     if media:
         if d:
             if d.master.master_page in ["Web/Target", "Web/Publisher", "Web/Repost"]:
@@ -769,9 +770,7 @@ def determine_if_wrong(page: Page, o: Item, d: ItemId, real: bool, media: bool):
             return PUBLISHER_OR_TARGET
 
     if d:
-        if d.master.is_internal_mode() and not d.master.external:
-            return WRONG
-        elif d.master.is_web_source():
+        if d.master.is_internal_mode() or d.master.is_web_source():
             return WRONG
         elif d.master.mode == "General" and "Web" not in d.master.master_page:
             return WRONG
@@ -784,6 +783,13 @@ def determine_if_wrong(page: Page, o: Item, d: ItemId, real: bool, media: bool):
         o.unknown = True
         return WRONG
     return False
+
+
+def remove_web_parameters(z):
+    for x in ["author", "date", "quote"]:
+        if f"|{x}=" in z:
+            z = re.sub(r"\|" + x + r"=.*?(\|[a-z -]+=.*?)?}}", "\\1}}", z)
+    return z
 
 
 def build_new_external_links(page: Page, results: PageComponents, original: List[Item], data: FullListData,
@@ -827,6 +833,7 @@ def build_new_external_links(page: Page, results: PageComponents, original: List
             if x:
                 o.date = x.group(1)
                 o.original_date = x.group(1)
+                o.original = o.original.replace(x.group(0), "")
         elif d and not o.date:
             o.date = d.master.date
         elif not d and o.original_date:
@@ -857,6 +864,7 @@ def build_new_external_links(page: Page, results: PageComponents, original: List
             if zn.startswith("**"):
                 zn = zn[1:]
             zn = swap_parameters(zn).replace("–", "&ndash;").replace("—", "&mdash;")
+            zn = remove_web_parameters(zn)
             z = f"{zn} {d.current.extra}"
             if d.master.mode == "Minis" and d.master.card:
                 z = re.sub(r"\|link=.*?(\|.*?)?}}", "\\1}}", re.sub(r" ?\{\{[Cc]\|[Rr]eissued.*?}}", "", z))
@@ -872,6 +880,7 @@ def build_new_external_links(page: Page, results: PageComponents, original: List
             if o.template not in ["WP"] and o.mode not in ["Interwiki", "Social", "Profile"]:
                 unknown.append(f"{o.mode}: {o.original}")
             zn = re.sub(r"\{\{[Ss]eriesListing.*?}} ?", "", o.original).replace("–", "&ndash;").replace("—", "&mdash;")
+            zn = remove_web_parameters(zn)
             u = "{{UnknownListing|ex=1}} " if "{{PAGENAME}}" in zn else ""
             dx = o.override_date if o.override_date else o.date
             d = f"<!-- {dx} -->" if dx else ""

@@ -397,7 +397,7 @@ def load_full_sources(site, types, log, include_web=True) -> FullListData:
                 x.index = i['index']
                 x.extra_date = i.get('extraDate')
 
-                if i['page'] == "Web/External" or i["page"] == "Web/Target":
+                if i['page'] == "Web/External" or i["page"] == "Web/Target" or x.template == "WookYouTube":
                     x.external = True
                 elif i["page"] == "Web/Publisher":
                     x.mode = "Publisher"

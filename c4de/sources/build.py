@@ -8,7 +8,7 @@ from c4de.common import error_log, fix_redirects, report_duration, MULTIPLE_ISSU
 from c4de.data.filenames import PROJECT_DIR
 from c4de.sources.archive import clean_archive_usages
 from c4de.sources.analysis import analyze_section_results
-from c4de.sources.cleanup import do_final_replacements, sort_top_template
+from c4de.sources.cleanup import do_final_replacements, sort_top_template, WORK_HEADERS
 from c4de.sources.determine import determine_id_for_item
 from c4de.sources.domain import Item, ItemId, FullListData, PageComponents, SectionComponents, FinishedSection, \
     NewComponents, UnknownItems
@@ -260,14 +260,16 @@ def build_normal_intro(page: Page, results: PageComponents, appearances: FullLis
     pieces = []
     expected_title = page.title().split(" (")[0]
     title_found, section_found = False, False
+    needs_stub = bool(results.stub)
     for ln in results.before.strip().splitlines():
         if ln.startswith("==") and not section_found:
             section_found = True
             if results.stub:
                 pieces.append("")
                 pieces.append(results.stub)
+                needs_stub = False
 
-        if "{{top" in ln.lower():
+        if "{{top|" in ln.lower() or "{{top}}" in ln.lower():
             pieces.append(sort_top_template(page.title(), ln))
         elif "{{update|" in ln.lower():
             lx = format_update_contents(ln, page, results, appearances, sources, types)
@@ -299,6 +301,10 @@ def build_normal_intro(page: Page, results: PageComponents, appearances: FullLis
             if not pieces[i].startswith("{{") and not pieces[i].startswith("|") and not pieces[i].startswith("<"):
                 pieces[i] = "{{IntroMissingTitle}} " + pieces[i]
                 break
+
+    if needs_stub:
+        pieces.append("")
+        pieces.append(results.stub)
 
     return [p for p in pieces if p != "<INFOBOX-END>"]
 
@@ -355,8 +361,7 @@ def build_final_text(pieces, otx, page: Page, results: PageComponents, disambigs
         elif key == "Links":
             media_cat = add_parsed_section(pieces, results.links, components.links, log, mc_section_name, results.real, False, None, media_cat)
         elif key == "Works":
-            # media_cat = build_works_section(pieces, results, components.works, log, starting_text, media_cat)
-            build_works_section(pieces, results, components.works, log, starting_text, None)
+            media_cat = build_works_section(pieces, results, components.works, log, starting_text, media_cat)
         elif key in results.sections:
             media_cat = build_other_section(pieces, results, components, key, header_line, media_cat, disambigs, remap, redirects, log)
 
@@ -364,7 +369,7 @@ def build_final_text(pieces, otx, page: Page, results: PageComponents, disambigs
     if subpage_pieces:
         subpage_text = "{{SourcesPageHeader}}" + subpage_text.replace("==Sources==", "")
         replace = True
-        subpage_text = do_final_replacements(subpage_text, replace, False)
+        subpage_text = do_final_replacements(subpage_text, replace, False, results.person)
 
     return final_steps(page, results, components, pieces, disambigs, remap, redirects, media_cat, sources, redo=redo), subpage_text
 
@@ -397,10 +402,12 @@ def build_other_section(pieces, results: PageComponents, components: NewComponen
         lines.append("")
 
     text = "\n".join(lines)
-    if key == "Appearances" and "{{incomplete" in text:
+    if key == "Appearances" and "{{incomplete" in text.lower():
         text = re.sub(r"\{\{[Ii]ncomplete[ _]?List.*?}}", "{{IncompleteApp}}", text)
-    elif key == "Credits" and "{{incomplete" in text:
+    elif key == "Credits" and "{{incomplete" in text.lower():
         text = re.sub(r"\{\{[Ii]ncomplete[ _]?List.*?}}", "{{IncompleteCredits}}", text)
+    elif key in WORK_HEADERS and "{{incomplete" in text.lower():
+        text = re.sub(r"\{\{[Ii]ncomplete[ _]?List.*?}}", "{{IncompleteWorks}}", text)
 
     if "onlyinclude" in text:
         text = re.sub(r"}}\n\n+</onlyinclude>\n+", "}}\n</onlyinclude>\n\n", text)

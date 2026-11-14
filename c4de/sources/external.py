@@ -112,10 +112,16 @@ def is_commercial(o: Item):
 def is_bio(o: Item, d: ItemId):
     if o.template in ["MobyGames", "TVcom"]:
         return False
-    if not d and o.url and any(o.url.startswith(f"{s}/") for s in ["people", "person", "leadership", "our-team", "bio"]):
+    if not d and o.url and any(o.url.startswith(f"{s}/") for s in ["people", "person", "leadership", "our-team", "bio", "who-we-are"]):
         return True
     elif o.template == "SW" or o.template == "SWArchive":
         return o.url.startswith("news/contributor")
+    elif o.template == "ILM":
+        return o.url and o.url.startswith("credits/")
+    elif o.template == "D23":
+        return o.url and o.url.startswith("walt-disney-legend")
+    elif o.template == "DisneyPress":
+        return o.url and "executives" in o.url
     return False
 
 
@@ -140,6 +146,10 @@ def is_special_external(o: Item):
         return "subdomain=forums" in o.original
     elif o.template and o.url and o.template.startswith("SW"):
         return "/soundboards" in o.url or o.url.startswith("qa/")
+    elif o.template == "Audible" and o.date:
+        return True
+    elif o.template == "WookYouTube":
+        return True
     return False
 
 
@@ -186,6 +196,8 @@ def determine_link_order(mode, o: Item, x, media):
         return 5.2, dx, x
     elif o.template in ["WebCite", "WookCite", "DiscordCite", "Getty", "JCFCite", "Reddit"]:
         return 5.1 if o.date else 5.15, dx, x
+    elif o.template and "YouTube" in o.template and o.date:
+        return 5.1, dx, x
     elif o.date and (o.mode == "Basic" or o.mode == "General"):
         return 5.3, dx, x
     else:
@@ -204,7 +216,7 @@ def is_external_link(d: ItemId, o: Item, unknown, person=False):
             o.publisher_listing = True
         unknown.append(o)
         return True
-    elif d and d.master.is_web_source():
+    elif d and d.master.is_web_source() and not d.master.external:
         return False
     elif d and d.master.template and "ToyCite" in d.master.template:
         return False

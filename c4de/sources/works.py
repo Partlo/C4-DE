@@ -63,7 +63,7 @@ def match_person_header(header: str):
         return "Discography"
     elif h == "filmography":
         return "Filmography"
-    elif h == "gameography":
+    elif h == "gameography" or h == "video games":
         return "Gameography"
     elif h == "other works" or h == "other work":
         return "Other works"
@@ -77,12 +77,14 @@ def match_person_header(header: str):
 
 
 def prepare_columns(s):
+    if "Series" in s and "Title" not in s:
+        s = s.replace("Series", "Title")
     pieces = []
     for x in re.split(r"[|!]{2}", s.replace("'''", "")):
         cx = x.lower().strip()
-        if cx == "year" or cx == "date" or cx.startswith("date "):
+        if cx == "year" or cx == "date" or cx.startswith("date ") or cx == "released":
             pieces.append("Year")
-        elif cx == "name" or cx == "title" or cx == "production":
+        elif cx == "name" or cx == "title" or cx == "production" or cx == "film":
             pieces.append("Title")
         elif cx.startswith("contribution"):
             pieces.append("Contribution(s)")
@@ -104,11 +106,12 @@ def handle_table(lines, columns: list, types, data: List[Item], name="Target"):
     sx = f"{lines}"
     while "||||" in sx:
         sx = sx.replace("||||", "|| ||")
-    for i, x in enumerate(re.findall(r"(-? ?(data-sort|class|style|align)[a-z-]*=([-0-9]+|\".*?\"))", sx)):
+    sx = re.sub(r" ?align=\"?(center|left|right)\"?", "", sx)
+    for i, x in enumerate(re.findall(r"(-? ?(data-sort|class|style)[a-z-]*=([-0-9]+|\".*?\"))", sx)):
         replacements[f"[tab{i}]"] = x[0]
     for x in re.findall("(<ref( name=[^\n/>]+?)?(>.*?</ref>|/>))", sx):
         replacements[f"[ref{len(replacements)}]"] = x[0]
-    for k, v in replacements.items():
+    for k, v in sorted(replacements.items(), key=lambda a: -1 * len(a[1])):
         sx = sx.replace(v, k)
     sx = re.sub(r"(\[(tab|ref)[0-9]+]) ?\|(?!\|)", "\\1 ", sx)
     sx = re.sub(r"\n\|(?![ -])", "\n<SPLIT>", sx)
@@ -171,6 +174,7 @@ def build_matrix(parsed: list):
                     matrix[i] = {}
                 for j in range(col_i, col_i + col_span):
                     matrix[i][j] = cell
+            print(matrix[row_i], original)
 
     results = []
     for row_i, row_data in sorted(matrix.items()):
@@ -196,7 +200,7 @@ def handle_table_row(original, corrected, replacements, columns: list, types, da
         for x in re.findall(r"(\[tab[0-9]+])", v):
             v = v.replace(x, "")
             css += replacements[x]
-        for k, r in replacements.items():
+        for k, r in sorted(replacements.items(), key=lambda a: -1 * len(a[1])):
             v = v.replace(k, r)
         while v.endswith("<newline>"):
             v = v[:-9]
@@ -258,11 +262,11 @@ def handle_combined_works(results: FinishedWorks):
 
     biblio, disco, films, games, other = [], [], [], [], []
     for o in results.top_level.found:
-        if o.master.tv or o.master.template == "Film":
+        if o.master.tv or o.master.template == "Film" or o.master.target in ["Rogue One: A Star Wars Story", "Solo: A Star Wars Story", "Star Wars: The Mandalorian and Grogu", "Ewoks: The Battle for Endor", "Star Wars: The Clone Wars (film)"]:
             films.append(o)
         elif o.master.master_page == "Soundtracks":
             disco.append(o)
-        elif o.master.magazine or o.master.ab:
+        elif o.master.magazine or o.master.ab or o.master.collection_type == "anthology":
             biblio.append(o)
         elif o.master.target and "audiobook)" in o.master.target:
             biblio.append(o)
@@ -328,11 +332,11 @@ def build_item_text(o: ItemId, notes, final_without_extra, log):
     if o.master.is_card_or_toy():
         set_name = o.master.parent if o.master.parent else o.master.target
         if set_name:
-            if o.current.template == "SWCT":
+            if o.current.template == "SWCT" or o.master.template in ["SWGTCG", "YJCCG", "CCG", "JKTCG", "TCG"]:
                 zt = o.master.original if o.master.original else o.current.original
                 if "|parent=1" not in zt:
                     zt = zt.replace("}}", "|parent=1}}")
-            elif o.master.set_format_text:
+            elif o.master.set_format_text and o.master.set_format_text != o.master.target:
                 zt = f"[[{set_name}|{o.master.set_format_text}]]"
             elif " (" in set_name:
                 a, _, _ = set_name.partition(" (")
@@ -353,7 +357,7 @@ def build_item_text(o: ItemId, notes, final_without_extra, log):
 
     zn = swap_parameters(zt).replace("–", "&ndash;").replace("—", "&mdash;").replace("  ", " ")
     zn = re.sub(r" \{\{(Ab|Reprint|Crp|Un)(\|.*?)?}}", "", zn)
-    zn = re.sub(r"\|(audiobook|reprint|parent)=.*?(\|.*?)?}}", "\\2}}", zn)
+    zn = re.sub(r"\|(audiobook|reprint)=.*?(\|.*?)?}}", "\\2}}", zn)
     zn = re.sub(r"(\|int=.*?)}}", "\\1|simple=1}}", zn)
     if f"{zn}{notes}" in final_without_extra:
         if log:
@@ -376,33 +380,39 @@ def build_works_section(pieces: list, results: PageComponents, works: FinishedWo
         _log(f"Creating Works section with {works.num_items()} total items")
 
     section = results.top_works
-    pieces.append("==Works==")
-    pieces += section.preceding
+    new_pieces = ["==Works=="]
+    new_pieces += section.preceding
     added_media_cat = any("{{mediacat" in i.lower() for i in pieces)
     if not added_media_cat and media_cat and section.items:
-        pieces.append(media_cat)
+        new_pieces.append(media_cat)
         added_media_cat = True
 
     if works.flag_other:
-        pieces.append("{{WorksNeedsReview}}")
+        new_pieces.append("{{WorksNeedsReview}}")
+    years = []
     for sx, items in works.sections():
         px = results.works_sections().get(sx)
-        table = build_works_table(sx, items, full_text, log, bool(results.infobox))
+        table = build_works_table(sx, items, full_text, years, log, bool(results.infobox))
         if table:
-            pieces.append(f"==={sx}===")
+            new_pieces.append(f"==={sx}===")
             if px:
-                pieces += px.preceding
-            pieces.append(table)
+                new_pieces += px.preceding
+            new_pieces.append(table)
             if px:
-                pieces += px.after
-                pieces.append("")
-                pieces.append(px.after)
+                new_pieces += px.after
+                new_pieces.append("")
+                new_pieces.append(px.after)
 
     if section.trailing:
-        pieces.append("")
-        pieces += section.trailing
-    pieces.append("")
-    pieces.append(section.after)
+        new_pieces.append("")
+        new_pieces += section.trailing
+    new_pieces.append("")
+    new_pieces.append(section.after)
+
+    combined = "\n".join(new_pieces)
+    if "{{incomplete" in combined.lower():
+        combined = re.sub(r"\{\{[Ii]ncomplete[ _]?List.*?}}", "{{IncompleteWorks}}", combined)
+    pieces.append(combined)
 
     add_awards_if_necessary(pieces, results)
     return None if added_media_cat else media_cat
@@ -428,7 +438,31 @@ def check_for_contribution(extra):
     return None
 
 
-def build_works_table(name, section: SectionItemIds, full_text, log: bool, has_infobox: bool):
+def build_flags(o: ItemId):
+    if o.current.is_exception or o.current.override:
+        return ""
+    elif o.master.from_extra and not o.master.future:
+        if "Weekly" in o.master.target and re.search("(Wars|Back|Jedi) Weekly [0-9]+", o.master.target):
+            return ""
+        elif o.master.template in ("YJA", "All-Stars") and " / " in o.master.original:
+            return ""
+        elif o.master.is_audiobook or o.master.german_ad:
+            return ""
+        elif o.master.collection_type == "anthology":
+            return ""
+        else:
+            return "{{SeriesListing|r=1}} "
+    elif o.current.unknown or o.master.unknown:
+        if not (o.current.template == "Databank" and o.current.url and "gallery" in o.current.url):
+            return "{{UnknownListing|r=1}} "
+    return ""
+
+
+def capitalize(s):
+    return (s[0].upper() + s[1:]) if s else ""
+
+
+def build_works_table(name, section: SectionItemIds, full_text, years, log: bool, has_infobox: bool):
     if section is None or not section.found:
         return None
 
@@ -438,7 +472,6 @@ def build_works_table(name, section: SectionItemIds, full_text, log: bool, has_i
 
     final_without_extra = []
     rows = []
-    years = []
     columns = ["Year", "Title"]
     row_data = []
     targets = []
@@ -453,15 +486,13 @@ def build_works_table(name, section: SectionItemIds, full_text, log: bool, has_i
                 vx += "\n"
             row_pieces[k] = vx
 
-        if len(columns) == 2 and "Contribution(s)" not in columns:
+        if (len(columns) == 2 and "Contribution(s)" not in columns) or len(columns) > len(row_pieces):
             cvx = check_for_contribution(o.current.extra)
-            if cvx:
-                columns.append("Contribution(s)")
-                row_pieces["Contribution(s)"] = cvx
+            if cvx and re.match(r"^\[*[12][0-9]{3}]*$", cvx):
                 o.current.extra = ""
-        elif len(columns) > len(row_pieces):
-            cvx = check_for_contribution(o.current.extra)
-            if cvx:
+            elif cvx:
+                if "Contribution(s)" not in columns:
+                    columns.append("Contribution(s)")
                 row_pieces["Contribution(s)"] = cvx
                 o.current.extra = ""
 
@@ -480,27 +511,37 @@ def build_works_table(name, section: SectionItemIds, full_text, log: bool, has_i
         row_pieces["Year"] = dx
 
         if o.current.unknown_row or o.current.unknown:
+            if "Title" not in row_pieces:
+                row_pieces["Title"] = o.current.original
+            if "{{UnknownListing" not in row_pieces["Title"]:
+                row_pieces["Title"] = "{{UnknownListing|r=1}} " + row_pieces["Title"]
             row_data.append(row_pieces)
             targets.append(None)
         else:
             new_text = build_item_text(o, notes, final_without_extra, log)
             if not new_text:
                 continue
-            row_pieces["Title"] = new_text
+            flag = build_flags(o)
+            row_pieces["Title"] = f"{flag}{new_text}"
             row_data.append(row_pieces)
             targets.append(o.master.target)
     if not has_infobox and len(columns) == 2:
-        x = re.search("(was credited|worked) (with|as) (an? )?\"?(?P<r>.*?)\"? (on|for)", full_text)
+        x = re.search("(was credited|worked) (with|as) (an? )?\"?(?P<r>.*?)\"? (on|for)", full_text.split("==")[0])
+        if not x:
+            x = re.search("(voiced|portrayed|played) (an? )?\"?(?P<r>.*?)\"? (on|for)", full_text.split("==")[0])
         if x:
             rx = x.group('r')
             for i in range(0, len(row_data)):
-                row_data[i]["Contribution(s)"] = rx[0].upper() + rx[1:]
+                row_data[i]["Contribution(s)"] = capitalize(rx)
             columns.append("Contribution(s)")
-    if not has_infobox and len(columns) > 2 and row_data[0].get("Contribution(s)"):
-        if not any("<ref" in v for k, v in row_data[0].items()):
-            for i in range(0, len(row_data)):
-                rx = (targets[i] or f"Work-{i + 1}").split(" (")[0]
-                row_data[i]["Contribution(s)"] += f"<ref name=\"{rx}\">{row_data[0]['Title']}</ref>"
+    # if not has_infobox and len(columns) > 2 and row_data[0].get("Contribution(s)"):
+    #     if not any("<ref" in v for k, v in row_data[0].items()):
+    #         for i in range(0, len(row_data)):
+    #             if not any("uncredited" in r.lower() for k, r in row_data[i].items()):
+    #                 rx = (targets[i] or f"Work-{i + 1}").split(" (")[0]
+    #                 if "Contribution(s)" not in row_data[i]:
+    #                     row_data[i]["Contribution(s)"] = ""
+    #                 row_data[i]["Contribution(s)"] += f"<ref name=\"{rx}\">{row_data[i]['Title']}</ref>"
 
     if has_notes and "Notes" not in columns:
         columns.append("Notes")
@@ -513,13 +554,15 @@ def build_works_table(name, section: SectionItemIds, full_text, log: bool, has_i
         if px.get("Unknown"):
             row = px["Unknown"]
         else:
-            row_values = [px.get(k, "") for k in sorted_cols]
+            row_values = [capitalize(px.get(k, "")) if k == "Contribution(s)" else px.get(k, "") for k in sorted_cols]
             row = " || ".join(row_values)
-            if "<ref" in row and "<ref" not in row_values[-1]:
-                row = re.sub(r"^(.*)(<ref.*?(/>|</ref>))(.*?)( ?(\|\| )+)?$", "\\1\\4\\2\\5", row)
+            has_values = [r for r in row_values if r.strip()]
+            if "<ref" in row and has_values and "<ref" not in has_values[-1]:
+                row = re.sub(r"^(.*)(<ref.*?(/>|</ref>))(.*?)( ?(\|\| *?)+)?$", "\\1\\4\\2\\5", row)
         row = row.rstrip().replace("  ", " ")
         row = row.replace("\n ||", "\n||")
         row = row.replace("|| *", "||\n*").replace(" <ref", "<ref")
+        row = re.sub(r"(YouTube|ThisWeek|StarWarsShow|HighRepublicShow)\| -", "\\1|-", row)
         rows.append("|-\n|" + row)
 
     new_text = [

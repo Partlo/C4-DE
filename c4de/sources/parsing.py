@@ -21,6 +21,7 @@ BY_DATE = "Use Master Date"
 INDEX_AND_CATS = ["{{imagecat", "{{mediacat", "{{indexpage", "{{wq", "{{incomplete", "{{quote", "<div style=",
                   "set in '''bold'''", "{{cleanup", "{{more", "{{coor title", "{{coor_title", "'''Note:", "''mentioned'':"]
 TABLE_FLAGS = ["{|", "|}", "|-", "ROWSTART="]
+TABLE_SKIPS = ["===", "{{ScrollBox", "{{Scroll box", "{{Scroll box", "}}"]
 
 
 MASTER_STRUCTURE = {
@@ -101,19 +102,20 @@ def build_initial_components(target: Page, disambigs: list, all_infoboxes, bad_c
     if "{{MediaCat" in before:
         x = re.search(r"\{\{MediaCat.*?}}", before)
         media_cat = x.group(0) if x else None
-    if real and media:
-        if media_cat:
+    if real:
+        if media and media_cat:
             before = before.replace(r"\n" + media_cat, "")
-            # if "|from=1" not in media_cat:
-            #     media_cat = media_cat.replace("MediaCat", "MediaCat|from=1")
+        elif not media:
+            media_cat = "Ignore"
         y = re.search(r"\{\{([A-z]+-)?[Ss]tub(\|.*?)?}}", before)
         if y:
             stub = y.group(0)
             if stub.lower() == "{{stub}}" and media:
                 stub = "{{Media-stub}}"
+            elif stub.lower() == "{{stub}}" and person:
+                stub = "{{Bio-stub}}"
             before = before.replace(r"\n" + y.group(0), "").replace(y.group(0), "")
-    elif real:
-        media_cat = "Ignore"
+
     else:
         before = correct_header_templates(before, canon, non_canon)
 
@@ -233,7 +235,7 @@ def split_by_section(text: str, results: PageComponents) -> Tuple[Dict[str, Sect
     return by_section, intro, duplicates
 
 
-def prepare_for_parsing(results: PageComponents, lines: list, master_header, redirects, disambigs, remap, extra):
+def prepare_for_parsing(results: PageComponents, lines: list, subsections: Dict[str, SectionLeaf], master_header, redirects, disambigs, remap, extra):
     section_text = "\n".join(lines)
     after = ""  # remove succession boxes from text before parsing
     if "{{start" in section_text.lower():
@@ -252,10 +254,10 @@ def prepare_for_parsing(results: PageComponents, lines: list, master_header, red
     return section_text, after
 
 
-def parse_data(results: PageComponents, lines: list, master_header, redirects, disambigs, types, remap, extra, unknown, log, works=False):
-    section_text, after = prepare_for_parsing(results, lines, master_header, redirects, disambigs, remap, extra)
+def parse_data(results: PageComponents, lines: list, subsections: dict, master_header, redirects, disambigs, types, remap, extra, unknown, log, works=False):
+    section_text, after = prepare_for_parsing(results, lines, subsections, master_header, redirects, disambigs, remap, extra)
     result = parse_section(section_text, types, "Appearances" in master_header, unknown, after, log, master_header, results.person, works)
-    if log or works:
+    if log or (works and len(result.items) != len(set(i.unique_id() for i in result.items))):
         _log(f"{master_header}: {len(result.items)} --> {len(set(i.unique_id() for i in result.items))}")
     if master_header == "Collections":
         results.collections = result
@@ -376,7 +378,7 @@ def build_page_sections(target: Page, text: str, results: PageComponents, redire
         # the 6 master sections should be parsed by the Engine, except the Appearances section of a real-world article
         elif master_header in MASTER_STRUCTURE and not (results.real and master_header == "Appearances"):
             nav_lines += remove_nav_templates(section, types)
-            parse_data(results, section.lines, master_header, redirects, disambigs, types, remap, extra, unknown, log)
+            parse_data(results, section.lines, section.subsections, master_header, redirects, disambigs, types, remap, extra, unknown, log)
             continue
         elif master_header:
             fix_section_redirects(section, redirects, header, disambigs, remap, False)
@@ -463,7 +465,7 @@ def process_subsections(master_header: str, section: SectionLeaf, results: PageC
     skip = []
     for sx in set(section.subsections.keys()):
         if sx == "Collections" or sx == "Collected in":
-            parse_data(results, section.subsections[sx].lines, "Collections", redirects, disambigs, types,
+            parse_data(results, section.subsections[sx].lines, {},"Collections", redirects, disambigs, types,
                        remap, extra, unknown, log)
             continue
 
@@ -530,9 +532,10 @@ def parse_section(section: str, types: dict, is_appearances: bool, unknown: list
 
     columns = []
     if is_table_section:
-        x = re.search(r"(\{\{(Works[Tt]able|Prettytable).*?(\n\|- (bg|align).*?)?\n)(\|.*?)\n\|-", section)
+        section = re.sub(r"(YouTube|ThisWeek|StarWarsShow|HighRepublicShow)\|-", "\\1| -", section)
+        x = re.search(r"(\{\{(Works[Tt]able|Prettytable).*?(\n\|-)?(\n\|- (bg|align).*?)?\n)(\|.*?)\n\|-", section)
         if x:
-            section = section.replace(x.group(5), x.group(5).replace("|", "!"))
+            section = section.replace(x.group(6), x.group(6).replace("|", "!"))
         section = re.sub(r"(\{\{(Works[Tt]able|Prettytable).*?)\n\|- [a-z-]+=.*?\n", "\\1\n|-\n", section)
         section = re.sub(r"\|- ?(bg|align)?.*?\n(\|- ?\n)*", "|-\n", section)
         while re.search(r"(\|- *\n\|[^-}\n].*?)\n(\|[^-}\n].*?)\n", section):
@@ -567,6 +570,8 @@ def parse_section(section: str, types: dict, is_appearances: bool, unknown: list
             z = s[1:] if s.startswith("*{{") else s
             if z not in other1:
                 other1.append(z)
+            continue
+        elif is_table_section and any(s.strip().startswith(x) for x in TABLE_SKIPS):
             continue
         elif is_table_section and any(s.strip().startswith(x) for x in TABLE_FLAGS):
             if s.strip().startswith("{|"):
@@ -644,11 +649,14 @@ def process_work_section(results: PageComponents, section: SectionLeaf, master_h
     sub_headers = set(section.subsections.keys())
     for sx in sub_headers:
         sxh = match_person_header(sx)
-        parse_data(results, section.subsections[sx].lines, sxh, redirects, disambigs, types, remap, extra, unknown, log, True)
+        if sxh:
+            parse_data(results, section.subsections[sx].lines, {}, sxh, redirects, disambigs, types, remap, extra, unknown, log, True)
+        else:
+            section.lines += section.subsections[sx].lines
         section.subsections.pop(sx)
 
     if section.lines:
-        parse_data(results, section.lines, master_header, redirects, disambigs, types, remap, extra, unknown, log, True)
+        parse_data(results, section.lines, {}, master_header, redirects, disambigs, types, remap, extra, unknown, log, True)
 
 
 def handle_valid_line(s, is_appearances: bool, log: bool, types, data, other2, unknown, attempt=False, person=False, name="Target"):
@@ -719,12 +727,18 @@ def handle_valid_line(s, is_appearances: bool, log: bool, types, data, other2, u
     found, invalid = False, False
     for y in zs:
         t = extract_item(convert_issue_to_template(y), is_appearances, name, types)
+        if not t or t.invalid:
+            zx = re.search(r"^\*?('*[{\[]+.*?[}\]]+'*),? .*?$", z)
+            if zx:
+                nt = extract_item(convert_issue_to_template(zx.group(1)), False, name, types)
+                if nt and not nt.invalid:
+                    t = nt
         if t and t.invalid:
             invalid = True
         elif t:
             if is_official_link(t):
                 t.mode = "Official"
-            t.external = name == "Links"
+            t.external = name == "Links" or t.template == "WookYouTube"
             found = True
             data.append(t)
             t.extra = extra.strip()

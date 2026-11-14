@@ -134,6 +134,7 @@ PREFIXES = {
     "DisneyGallery": "<x> (Disney Gallery: The Mandalorian)",
     "GroguCutest": "Episode <x> (Grogu Cutest In The Galaxy)",
     "RebuildTheGalaxy": "<x> (Rebuild the Galaxy)",
+    "PiecesOfThePast": "<x> (Pieces of the Past)",
     "Tales": "Star Wars Tales <x>",
     "IDWAdventuresCite-2017": "Star Wars Adventures (2017) <x>",
     "IDWAdventuresCite-2020": "Star Wars Adventures (2020) <x>",
@@ -393,6 +394,8 @@ def extract_item(z: str, a: bool, page, types, master=False) -> Optional[Item]:
     if m:
         i = m.group(2).strip()
         if template and template in PREFIXES:
+            if " (" in i and " (" in PREFIXES[template]:
+                i = i.split(" (")[0]
             return Item(z, mode, a, target=PREFIXES[template].replace("<x>", i).replace("<y>", i.split(" (")[0]), template=template)
         elif template and template in TEMPLATE_MAPPING and i in TEMPLATE_MAPPING[template]:
             return Item(z, mode, a, target=TEMPLATE_MAPPING[template][i], template=template)

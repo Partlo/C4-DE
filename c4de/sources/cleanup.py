@@ -7,7 +7,7 @@ from c4de.sources.infoboxer import handle_infobox_on_page
 
 
 WORK_HEADERS = ["Works", "Bibliography", "Discography", "Filmography", "Gameography", "Other works"]
-POSSIBLE_WORK_HEADERS = ["works", "works", "credits", "voice work", "contributions"]
+POSSIBLE_WORK_HEADERS = ["works", "work", "credits", "voice work", "contributions", "work in star wars"]
 REPLACEMENTS = [
     ("Apearance", "Appearance"), ("Appearence", "Appearance"), ("Souces", "Sources"),  ("referneces", "references"),
     ("=Source=", "=Sources="), ("===Non-canonical appearances===\n*", "===Non-canon appearances===\n*"),
@@ -15,7 +15,7 @@ REPLACEMENTS = [
     ("==Work==", "==Works=="), ("==Traits and personality==", "==Personality and traits=="),
     ("==Media==\n*{{ISBN|", "==Media==\n===Editions===\n*{{ISBN|"),
     ("\n==Back-cover summary==\n", "\n===Back-cover summary===\n"),
-    ("{{Prettytable|class=work-table}}", "{{WorksTable}}"),
+    ("{{Prettytable|class=work-table}}", "{{WorksTable}}"), ("{{UnknownRef}} ", ""),
     ("&#40;&#63;&#41;", "(?)"), ("<nowiki>|</nowiki>", "&#124;"), ("†", "&dagger:"), ("<br>", "<br />"),
     ('">*{{', '">{{'), (">*''[[", ">''[["), (">*[[", ">[["), (">'>{{", ">{{"), ("|Url=", "|url="),
     ("{{Scrollbox", "{{ScrollBox"), ("{{scrollbox", "{{ScrollBox"), ("{{mO}}", "{{Mo}}"), ("{{MO}}", "{{Mo}}"),
@@ -38,7 +38,7 @@ REPLACEMENTS = [
 
     ("Millenium", "Millennium"), ("Milennium", "Millennium"), ('[[Old Friends Not Forgotten]]s', '[[Old Friends Not Forgotten]]'),
     ("The Empire Strike Back", "The Empire Strikes Back"),
-    (" (Disney Gallery: The Mandalorian)}}", "}}"),
+    (" (Disney Gallery: The Mandalorian)}}", "}}"), ("mploye ", "mployee "),
 
     ("''[[Order 66: A Republic Commando Novel]]''", "''[[Republic Commando: Order 66]]''"),
     ("''[[Republic Commando]]''", "[[Star Wars: Republic Commando (novel series)|''Star Wars: Repbulic Commando'']]"),
@@ -49,6 +49,7 @@ REPLACEMENTS = [
     ("[[Star Wars: Imperial Handbook: A Commander's Guide]]", "[[Star Wars: Imperial Handbook]]"),
     ("{{EncyclopediaCite|Padmé Amidala Naberrie}}", "{{EncyclopediaCite|Padmé Amidala}}"),
 
+    ("Disney Gallery: The Mandalorian episode", "Disney Gallery: The Mandalorian"),
     (">''[[Star Wars: Spark of Rebellion]]'' {{AD|", ">{{Rebels|Spark of Rebellion}} {{AD|"),
     ("[[Star Wars Complete Vehicles, New Edition]]", "[[Star Wars: Complete Vehicles, New Edition]]"),
     ("[[A Crash of Fate]]", "[[Galaxy's Edge: A Crash of Fate]]"),
@@ -102,6 +103,8 @@ def initial_cleanup(target: Page, all_infoboxes, before: str=None, infobox_log=T
     before = re.sub(r"(\{\{(SWGcite|TORcite).*?)\|type=", "\\1|TORTYPE=", before)
     before = re.sub(r"(\{\{(SWGcite|TORcite)[^}]*?)\n?\|type=", "\\1|TORTYPE=", before)
     before = re.sub(r"((\{\{Top(\|.*?)?}})(\n.*?)*?)\n\{\{Top}}", "\\1", before)    # Duplicate {{Top}}
+    before = before.replace(f"name=[[{target.title()}]]", f"name={target.title()}")
+    before = re.sub(r"(?<!\n)(\{\{Media[Cc]at)", "\n\\1", before)
 
     # whitespace/spacing issues
     before = re.sub(r"\* +([A-z0-9'\[{])", "*\\1", before)
@@ -184,12 +187,24 @@ def initial_cleanup(target: Page, all_infoboxes, before: str=None, infobox_log=T
     if "{{Top|rwp" in before and "==Sources==" in before and "{{Prettytable" not in before and "{{WorksTable" not in before and "{{MissingWorks}}" not in original_text:
         needs_works = True
         for x in re.findall("==+(.*?)==+", before):
-            h = x.lower().strip().replace("'", "").replace("-", " ").replace("star wars", "")
-            if h in POSSIBLE_WORK_HEADERS:
+            h = x.lower().replace("'", "").replace("-", " ").replace("star wars", "").strip()
+            if h in POSSIBLE_WORK_HEADERS or h.capitalize() in WORK_HEADERS:
                 needs_works = False
                 break
         if needs_works:
-            before = before.replace("==Sources==", f"==Works==")
+            a, b, c = before.partition("==Sources==")
+            if re.search(r"\n==[^=]", c):
+                c, e = re.split(r"\n==(?!=)", c, 1)
+                d = "\n=="
+            elif "{{Interlang" in c:
+                c, d, e = c.partition("{{Interlang")
+            elif "[[Category" in c:
+                c, d, e = c.partition("[[Category")
+            else:
+                d, e = None, None
+
+            if d and e:
+                before = a + "==Works==" + c + "==Sources==" + c + d + e
 
     # converting HTML dashes to the characters for ease of parsing
     while re.search(r"\[\[(?!File:)([^\[\]{}\n]+?)&[mn]dash;([^\[\]{}\n]+?)]]", before):
@@ -304,6 +319,9 @@ def temp_regex_cleanup(before):
     before = re.sub(r">'*\[\[(Heroes of Mandalore|Steps Into Shadow|The Siege of Lothal)\|'*Star Wars Rebels: \1'*]]'*", ">{{Rebels|\\1}}", before)
     before = re.sub(r"'*\[\[(Heroes of Mandalore|Steps Into Shadow|The Siege of Lothal)\|'*Star Wars Rebels: \1'*]]'*", "\"[[\\1]]\"", before)
 
+    if "Gameography" in before:
+        before = re.sub(r"(\*'*\[\[.*?]]'*) (-|–|—|&.dash;) (.*?)\n", "\\1 {{C|\\3}}\n", before)
+
     before = re.sub(r"\{\{(GEAttr|GalaxysEdge)\|(Star Wars: )?Rise of the Resistance.*?}}", "{{GalaxysEdge|Star Wars: Rise of the Resistance}}", before)
     before = re.sub(r"\{\{(GEAttr|GalaxysEdge)\|Millennium Falcon: Smuggl.*?}}", "{{GalaxysEdge|Millennium Falcon: Smugglers Run}}", before)
 
@@ -337,7 +355,7 @@ def temp_regex_cleanup(before):
     return before
 
 
-def do_final_replacements(new_txt, replace, is_status):
+def do_final_replacements(new_txt, replace, is_status, person=False):
     new_txt = remove_links_from_quotes(new_txt)
     new_txt = new_txt.replace("TORTYPE", "type")
     new_txt = new_txt.replace("BOOKDATE", "date")
@@ -345,6 +363,8 @@ def do_final_replacements(new_txt, replace, is_status):
 
     # if "{{Top|rwp" in new_txt and "<ref" not in new_txt and "{{Citation}}" not in new_txt:
     #     new_txt = re.sub(r"(\{\{Top(\|.*?)?}})\n", "\\1\n{{Citation}}\n", new_txt)
+    if person:
+        new_txt = re.sub(r"(\[\[Category:.*?)\|.*?]]", "\\1]]", new_txt)
 
     while replace:
         # restoring m/n dashes in wikilinks
@@ -377,6 +397,8 @@ def do_final_replacements(new_txt, replace, is_status):
         new_txt2 = re.sub(r"([\n[]File:[^ \n|\]\[]+) ", "\\1_", new_txt2)
         new_txt2 = re.sub(r"(\{\{1st[a-z]*)\|}}", "\\1}}", new_txt2)
         new_txt2 = re.sub(r"(\|[a-z]+=[^|{}\n]*)\1+", "\\1", new_txt2)
+        new_txt2 = re.sub(r"(\{\{IMDb\|[^\n[\]{}]+?)/+}}", "\\1}}", new_txt2)
+        new_txt2 = re.sub(r"(==Works==)\n(===.*?===)\n(\{\{Media[Cc]at.*?}})", "\\1\n\\3\n\\2", new_txt2)
 
         if "''{{Film|" in new_txt2:
             new_txt2 = re.sub(r"(?<!')''(\{\{Film\|.*?}})'*", "\\1", new_txt2)
