@@ -84,7 +84,7 @@ def prepare_columns(s):
         cx = x.lower().strip()
         if cx == "year" or cx == "date" or cx.startswith("date ") or cx == "released":
             pieces.append("Year")
-        elif cx == "name" or cx == "title" or cx == "production" or cx == "film":
+        elif cx == "name" or cx == "title" or cx == "production" or cx == "film" or cx == "episode":
             pieces.append("Title")
         elif cx.startswith("contribution"):
             pieces.append("Contribution(s)")
@@ -254,6 +254,9 @@ def handle_table_row(original, corrected, replacements, columns: list, types, da
         tx.notes = notes
         data.append(tx)
     return t
+
+
+BIBLIO = ["audiobook)", "Topps", "Card Trader"]
 
 
 def handle_combined_works(results: FinishedWorks):

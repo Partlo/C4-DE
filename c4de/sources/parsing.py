@@ -527,7 +527,6 @@ def parse_section(section: str, types: dict, is_appearances: bool, unknown: list
     section = re.sub(r"\n\*\n((<!--.*?)?['\"]*[\[{]+)", "\n*\\1", section)
     section = re.sub(r"\n\*\n\n", "\n\n", section)
     section = re.sub(r"(?<!Hamm) \((as .*?)\)", " {{C|\\1}}", section)
-    section = re.sub(r"(>|\n\*)(<!--.*?)?['\"]*\[\[(.*?)(\|.*?)?]]['\"]* ?(-|—|&.dash;) ?['\"]*\[\[(.*?)(\|.*?)?]]['\"]*", "\\1\\2{{StoryCite|story=\\3|book=\\6}}", section)
     section = section.replace("]]{{MediaCat", "]]\n{{MediaCat")
 
     columns = []
@@ -541,6 +540,9 @@ def parse_section(section: str, types: dict, is_appearances: bool, unknown: list
         while re.search(r"(\|- *\n\|[^-}\n].*?)\n(\|[^-}\n].*?)\n", section):
             section = re.sub(r"(\|- *\n\|[^-}\n].*?)\n(\|[^-}\n].*?)\n", "\\1\\2\n", section)
         section = re.sub(r"\n\|- *(align.*?)?\n\|\|?(?!})", "\nROWSTART=", section)
+        section = re.sub(r"(\*'*\[\[.*?]]'*) ?(-|&.dash;) ?(.*?)\n", "\\1 {{C|\\3}}\n", section)
+
+    section = re.sub(r"(>|\n\*)(<!--.*?)?['\"]*\[\[(.*?)(\|.*?)?]]['\"]* ?(-|—|&.dash;) ?['\"]*\[\[(.*?)(\|.*?)?]]['\"]*", "\\1\\2{{StoryCite|story=\\3|book=\\6}}", section)
 
     in_table, table_rows, current_row = False, [], ""
     for s in section.splitlines():

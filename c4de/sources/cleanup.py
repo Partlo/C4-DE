@@ -38,8 +38,9 @@ REPLACEMENTS = [
 
     ("Millenium", "Millennium"), ("Milennium", "Millennium"), ('[[Old Friends Not Forgotten]]s', '[[Old Friends Not Forgotten]]'),
     ("The Empire Strike Back", "The Empire Strikes Back"),
-    (" (Disney Gallery: The Mandalorian)}}", "}}"), ("mploye ", "mployee "),
+    (" (Disney Gallery: The Mandalorian)}}", "}}"), ("mploye ", "mployee "), ("imluation", "imulation"),
 
+    ("[[The Art of Star Wars Episode IV: A New Hope|''The Art of Star Wars'']]", "''[[The Art of Star Wars]]''"),
     ("''[[Order 66: A Republic Commando Novel]]''", "''[[Republic Commando: Order 66]]''"),
     ("''[[Republic Commando]]''", "[[Star Wars: Republic Commando (novel series)|''Star Wars: Repbulic Commando'']]"),
     ("[[The Jedi Path: A Manual for Students of the Force (real-life book)|''The Jedi Path: A Manual for Students of the Force'']]", "''[[Star Wars: The Jedi Path]]''"),
@@ -105,6 +106,7 @@ def initial_cleanup(target: Page, all_infoboxes, before: str=None, infobox_log=T
     before = re.sub(r"((\{\{Top(\|.*?)?}})(\n.*?)*?)\n\{\{Top}}", "\\1", before)    # Duplicate {{Top}}
     before = before.replace(f"name=[[{target.title()}]]", f"name={target.title()}")
     before = re.sub(r"(?<!\n)(\{\{Media[Cc]at)", "\n\\1", before)
+    before = re.sub(r"(\[\[(.*?)( \(.*?\)\|.*?)?]]'*) \{\{C\|\[\[\2 \(audiobook\)\|audiobook]]}}", "\\1 {{Ab|\\2 (audiobook)}}", before)
 
     # whitespace/spacing issues
     before = re.sub(r"\* +([A-z0-9'\[{])", "*\\1", before)
@@ -204,7 +206,8 @@ def initial_cleanup(target: Page, all_infoboxes, before: str=None, infobox_log=T
                 d, e = None, None
 
             if d and e:
-                before = a + "==Works==" + c + "==Sources==" + c + d + e
+                cx = "\n".join(i for i in c.splitlines() if "{{mediacat" not in i.lower())
+                before = a + "==Works==" + c + "==Sources==" + cx + d + e
 
     # converting HTML dashes to the characters for ease of parsing
     while re.search(r"\[\[(?!File:)([^\[\]{}\n]+?)&[mn]dash;([^\[\]{}\n]+?)]]", before):
@@ -486,7 +489,8 @@ TOP_ORDER = [
     ["pre", "btr", "old", "imp", "reb", "new", "njo", "lgc", "inf"],
     ["canon", "legends", "hide"],
     ["italics", "title", "italics2", "title2", "notitle"],
-    ["notoc", "audio"]
+    ["notoc", "audio"],
+    ["unmatched", "username", "partial", "sortkey"]
 ]
 FULL_ORDER = [tp for pgroup in TOP_ORDER for tp in pgroup]
 

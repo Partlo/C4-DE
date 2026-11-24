@@ -32,7 +32,7 @@ def fix_title(title: str):
 def check_new_pages(site: Site, cache: Dict[str, List[str]], namespace):
     entries_to_report = []
     for e, t, _, _, _, _ in site.newpages(namespaces=namespace, total=15):
-        url = parse.unquote(e.full_url())
+        url = parse.unquote(e.full_url()).replace("?", "%3F")
         try:
             pt, ch, message, z = None, None, None, None
             if e.title().startswith("Forum:SH:"):

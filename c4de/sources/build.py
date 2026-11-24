@@ -485,7 +485,7 @@ def final_steps(page: Page, results: PageComponents, components: NewComponents, 
 
     # now = datetime.now()
     is_status = any(c.title() in STATUS for c in page.categories())
-    t = do_final_replacements(new_txt, replace, is_status)
+    t = do_final_replacements(new_txt, replace, is_status, person=results.person)
     # log_time("replace", now)
     return t
 
