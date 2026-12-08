@@ -59,7 +59,7 @@ def check_new_pages(site: Site, cache: Dict[str, List[str]], namespace):
                 entries_to_report.append((ch, message, z))
                 cache[pt].append(url)
         except Exception as x:
-            error_log(f"Encountered {type(x)} while parsing RSS feed entry for {e.title()}", e)
+            error_log(f"Encountered {type(x)} while parsing RSS feed entry for {e.title()}", x)
 
     return entries_to_report
 
@@ -342,7 +342,7 @@ def check_sw_news_page(feed_url, cache: Dict[str, List[str]], title_regex):
         except Exception as e:
             error_log(type(e), e)
 
-    grid_items = soup.find_all("div", class_="text-content")
+    grid_items = soup.find_all("li", class_="article-grid")
     for item in grid_items:
         try:
             a = item.find("a")
@@ -663,11 +663,13 @@ def check_marvel_page(cache: dict):
     return results
 
 
-def check_audible(cache: Dict[str, List[str]]):
+def check_audible(cache: List[str]):
     print("Checking Audible")
     r = None
     try:
         driver = build_driver(headless=False, firefox=True)
+        driver.get("https://www.audible.com")
+        time.sleep(5)
         driver.get("https://www.audible.com/search?keywords=star+wars&sort=pubdate-desc-rank&pageSize=50&feature_six_browse-bin=18685580011&feature_twelve_browse-bin=18685552011")
         time.sleep(10)
 
@@ -680,8 +682,7 @@ def check_audible(cache: Dict[str, List[str]]):
         return []
 
     today = datetime.today()
-    if "Audible" not in cache:
-        cache["Audible"] = []
+    new_cache = []
     data = {}
     soup = BeautifulSoup(r, "html.parser")
     for x in soup.findAll("li", class_="productListItem"):
@@ -692,9 +693,9 @@ def check_audible(cache: Dict[str, List[str]]):
                 continue
             href = link['href'].split("?")[0]
             book_id = re.sub("/pd(/.*?)?/([A-Z0-9]+)$", "\\2", href)
-            if book_id in cache["Audible"]:
-                continue
-            if re.sub("pd/.*?/(.*?)$", "\\1", href) in cache["Audible"]:
+            print(book_id in cache, book_id, href, link.text)
+            if book_id in cache:
+                new_cache.append(book_id)
                 continue
 
             date = x.find(class_="releaseDateLabel")
@@ -702,6 +703,7 @@ def check_audible(cache: Dict[str, List[str]]):
             try:
                 dx = datetime.strptime(date_text, "%m-%d-%y")
                 if today >= dx:
+                    print(f"Skipping past {dx}: {link.title}")
                     continue
             except Exception as e:
                 print(f"Cannot parse date string {date_text}: {e}")
@@ -713,9 +715,9 @@ def check_audible(cache: Dict[str, List[str]]):
             "Star Wars Audio Adventures: ", "")
         f1, _, f2 = fixed.replace(")", "").partition(" (")
         results.append(f"**New Audible Listing**:    {fixed}\n- <https://www.audible.com{v['link']}>\n- Release Date: {v['date']}")
-        cache["Audible"].append(book_id)
+        new_cache.append(book_id)
 
-    return results
+    return results, new_cache
 
 
 def check_sw(s):
@@ -1204,16 +1206,19 @@ def augment_site_map(site, series, urls):
         urls_to_check.update(series_urls)
         series_db_entries.update(series_db)
 
-        d = requests.get(f"https://www.starwars.com/_grill/filter/series/{st}?filter=All&mod=8&slug=all")
-        if d.status_code != 200:
-            continue
-        data = d.json()
-        for a in data['data']:
-            series_db_entries[a['href'].split('.com/')[-1]] = re.sub(r" ?- ?Skeleton Crew", "", a['title'])
-        while data.get('next'):
-            data = requests.get(f"https://www.starwars.com/_grill/filter/series/{st}{data['next']}").json()
-            for a in data['data']:
-                series_db_entries[a['href'].split('.com/')[-1]] = re.sub(r" ?- ?Skeleton Crew", "", a['title'])
+        # try:
+        #     d = requests.get(f"https://www.starwars.com/_grill/filter/series/{st}?filter=All&mod=8&slug=all")
+        #     if d.status_code != 200:
+        #         continue
+        #     data = d.json()
+        #     for a in data['data']:
+        #         series_db_entries[a['href'].split('.com/')[-1]] = re.sub(r" ?- ?Skeleton Crew", "", a['title'])
+        #     while data.get('next'):
+        #         data = requests.get(f"https://www.starwars.com/_grill/filter/series/{st}{data['next']}").json()
+        #         for a in data['data']:
+        #             series_db_entries[a['href'].split('.com/')[-1]] = re.sub(r" ?- ?Skeleton Crew", "", a['title'])
+        # except Exception as e:
+        #     error_log(f"Encountered {type(e)} while checking series DB", e)
 
         cat = Category(site, f"Category:{s} episodes")
         if not cat.exists():

@@ -76,7 +76,7 @@ def check_url_options(data, x):
 
 
 def clean_target_key(x):
-    x = x.replace("{{=}}", "=").strip().replace("&ndash;", "–").replace("&mdash;", "—")
+    x = x.replace("{{=}}", "=").strip().replace("&ndash;", "–").replace("&mdash;", "—").strip()
     if re.search(r"^([0-9]|[a-z]+)=(...+?)$", x):
         x = re.sub(r"^([0-9]|[a-z]+)=", "", x)
     if x.startswith("/") or x.endswith("/"):
@@ -109,6 +109,8 @@ def decide_archive_template(template, types: dict, skip: list, archives: dict, p
     if archives.get(archive_template) is None:
         print(f"No archive found for Template:{template}")
         skip.append(template)
+        return None, None, None
+    if archive_template in ["Instagram", "Twitter", "Facebook"]:
         return None, None, None
 
     if template not in patterns:

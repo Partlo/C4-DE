@@ -362,12 +362,12 @@ def prepare_title(x: str):
 def analyze_products(site, products: List[dict], search_terms):
     false_positives = load_false_positives(site)
     pages_by_isbn = load_pages_by_isbn(site)
-    missing_images = load_products_missing_images()
+    # missing_images = load_products_missing_images()
     processed = set()
 
     results = {"newItems": [], "newDates": [], "newImages": [], "reprints": [], "unknown": [], "newTPBs": []}
     reprints = {}
-    new_missing_images = []
+    # new_missing_images = []
     for item in products:
         try:
             url = f"<https://www.edelweiss.plus/#sku={item['sku']}>"
@@ -478,7 +478,7 @@ def analyze_products(site, products: List[dict], search_terms):
         except Exception as e:
             error_log(item['title'], type(e), e)
 
-    save_products_missing_images(new_missing_images)
+    # save_products_missing_images(new_missing_images)
     reprint_messages = save_reprints(site, reprints)
     return results, reprint_messages
 

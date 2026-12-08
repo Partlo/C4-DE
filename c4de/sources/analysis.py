@@ -206,7 +206,7 @@ def augment_appearances(new_apps: SectionItemIds, appearances: FullListData, col
                 if a.master.canon_index is not None:
                     z.set_canon_index(a.master.canon_index + 0.1)
                 elif a.master.legends_index is not None:
-                    z.set_legends_index(a.master.canon_index + 0.1)
+                    z.set_legends_index(a.master.legends_index + 0.1)
                 new_indexes.append((z, i))
             elif match_audiobook_name(a.master.target, b.target):
                 handle_ab_first(a, b.date)

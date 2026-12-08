@@ -755,21 +755,23 @@ def build_future_products_page(site, types, infoboxes, appearances: FullListData
     content = """{{Top|real}}\nThe following is a list of future ''[[Star Wars]]'' products that are yet to be published. This list is updated daily by {{U|C4-DE Bot}}, and as such any manual updates will be overwritten."""
     redlinks, results, future = build_future(site, types, infoboxes, appearances, sources)
 
-    if redlinks:
-        content += """\n\n==Redlinks==\n{| {{Prettytable}}\n|- bgcolor="#CCCCCC"\n! Date !! Type !! Title"""
-        for date, media_type, title in results:
-            content += f"\n|-\n| {date} || {media_type} || {title}"
-        content += "\n|}"
-
     content += """\n\n==Future products==\n{| {{Prettytable}}\n|- bgcolor="#CCCCCC"\n! Date !! Type !! Title"""
     for date, media_type, title in results:
         content += f"\n|-\n| {date} || {media_type} || {title}"
+    content += "\n|}"
 
-    content += """\n|}\n\n===Announced Content w/o Date===\n{| {{Prettytable}}\n|- bgcolor="#CCCCCC"\n! Type !! Title"""
+    content += """\n\n===Announced Content w/o Date===\n{| {{Prettytable}}\n|- bgcolor="#CCCCCC"\n! Type !! Title"""
     for media_type, title in future:
         content += f"\n|-\n| {media_type} || {title}"
-    content += "\n|}\n\n[[Category:Real-world lists]]\n[[Category:Wookieepedia Sources Project]]"
+    content += "\n|}"
 
+    if redlinks:
+        content += """\n\n===Redlinks===\n{| {{Prettytable}}\n|- bgcolor="#CCCCCC"\n! Date !! Type !! Title"""
+        for date, media_type, title in redlinks:
+            content += f"\n|-\n| {date} || {media_type} || {title}"
+        content += "\n|}"
+
+    content += "\n\n==See also==\n*[[List of future books]]\n*[[List of future comics]]\n\n[[Category:Media timelines]]\n[[Category:Real-world lists]]\n[[Category:Wookieepedia Sources Project]]"
     Page(site, "List of future products").put(content, "Updating future product list", botflag=False)
 
 

@@ -217,6 +217,8 @@ class C4DE_Bot(commands.Bot):
                 self.check_deleted_pages.start()
                 self.check_rename_requests.start()
                 self.check_bot_requests.start()
+                self.check_audible_listings.start()
+                self.check_marvel.start()
 
                 self.check_spoiler_templates_and_cleanup.start()
 
@@ -238,8 +240,6 @@ class C4DE_Bot(commands.Bot):
                 self.check_for_sources_rebuild.start()
                 self.load_isbns.start()
                 self.manage_archive.start()
-                self.check_marvel.start()
-                self.check_audible_listings.start()
                 await self.build_sources()
                 # self.check_index_requests.start()
             log("Startup process completed.")
@@ -462,11 +462,13 @@ class C4DE_Bot(commands.Bot):
         if "edelweiss" in message.content.lower():
             self.run_edelweiss = False
             messages, _ = run_edelweiss_protocol(self.site, self.edelweiss_cache)
+            with open(EDELWEISS_CACHE, "w") as f:
+                f.writelines(json.dumps(self.edelweiss_cache))
             for m in messages:
                 await channel.send(m)
             return True
         if "audible" in message.content.lower():
-            messages = check_audible(self.external_rss_cache["sites"])
+            messages, cache = check_audible(self.external_rss_cache["sites"]["Audible"])
             for m in messages:
                 await channel.send(m)
             return True
@@ -1364,7 +1366,7 @@ class C4DE_Bot(commands.Bot):
             current = "https://cdnvideo.dolimg.com/cdn_assets/02834527f17e4165d39a069a88161e5e330cd883.pdf"
             current_image = "https://lumiere-a.akamaihd.net/v1/images/star_wars_galaxy_map_4000x4000_20250625_ccff9272.jpeg"
             current_image = "https://lumiere-a.akamaihd.net/v1/images/star_wars_galaxy_map_4000x4000_20251009_3c4d0e08.jpeg"
-            x = re.search(r"<a.*?href=\"(.*?\.pdf)\".*?title=\"Appendix of Star Systems", r.text)
+            x = re.search(r"<a.*?href=\"([a-z0-9.:/_]*?\.pdf)\".*?title=\"Appendix of Star Systems", r.text)
             if x and x.group(1) != current:
                 await self.text_channel(UPDATES).send(f"[New version of the Galaxy Map Appendix detected!]({x.group(1)})")
                 await self.text_channel("astrography").send(f"[New version of the Galaxy Map Appendix detected!]({x.group(1)})")
@@ -1588,20 +1590,19 @@ class C4DE_Bot(commands.Bot):
         "galaxys-edge": ["galaxys edge", "galaxy's edge", "halcyon", "galactic starcruiser"]
     }
 
-    @tasks.loop(minutes=30)
-    async def check_bot_requests(self):
-        log("Checking bot requests")
+    async def handle_request_archiving(self, mode, channel, page):
+        log(f"Checking {mode.lower()}s")
         try:
             messages = []
-            for m in await self.text_channel(REQUESTS).history(limit=500).flatten():
+            for m in await self.text_channel(channel).history(limit=500).flatten():
                 try:
                     if any("bb8thumbsup" in str(r.emoji) for r in m.reactions):
                         messages.append(m)
                 except Exception as e:
-                    await self.report_error(f"Bot Request Archival: {e}", type(e), e)
+                    await self.report_error(f"{mode} Archival: {e}", type(e), e)
 
             if messages:
-                page = Page(self.site, "Wookieepedia:Bot requests/Archive/Discord")
+                page = Page(self.site, f"{page}/Archive/Discord")
                 text = page.get() if page.exists() else ""
                 today = datetime.now().strftime("%B %d, %Y")
                 if f"=={today}==" not in text:
@@ -1617,7 +1618,7 @@ class C4DE_Bot(commands.Bot):
                         d = m.created_at.strftime("%H:%M, %B %d %Y")
                         t = f"*{d}: '''{users[m.author.display_name]}''': <nowiki>{m.content}</nowiki>"
                         text += f"\n{t}"
-                page.put(text, "Archiving completed bot requests from Discord", force=True, botflag=False)
+                page.put(text, f"Archiving completed {mode.lower()}s from Discord", force=True, botflag=False)
 
                 for m in messages:
                     try:
@@ -1633,7 +1634,12 @@ class C4DE_Bot(commands.Bot):
         except TimeoutError:
             pass
         except Exception as e:
-            await self.report_error(f"Bot Request Archival: {e}", type(e), e)
+            await self.report_error(f"{mode} Archival: {e}", type(e), e)
+
+    @tasks.loop(minutes=30)
+    async def check_bot_requests(self):
+        await self.handle_request_archiving("Bot Requests", REQUESTS, "Wookieepedia:Bot requests")
+        await self.handle_request_archiving("Community Projects", "community-projects", "Wookieepedia:Community projects")
 
     @tasks.loop(minutes=60)
     async def check_empty_usage_categories(self):
@@ -1954,7 +1960,7 @@ class C4DE_Bot(commands.Bot):
                 f.writelines(json.dumps({k: {i: c[-250:] for i, c in v.items()} for k, v in self.external_rss_cache.items()}, indent=4))
             for m in reversed(messages):
                 try:
-                    msg, d, template = await self.prepare_new_rss_message(m, "https://www.marvel.com", site_data, True,
+                    msg, d, template = await self.prepare_new_rss_message(m, "https://www.marvel.com", site_data, False,
                                                                           archive)
                     messages_to_post += msg
                     templates.append((d, template))
@@ -1970,7 +1976,9 @@ class C4DE_Bot(commands.Bot):
             return
         log("Scheduled Operation: Checking Audible")
         try:
-            messages = check_audible(self.external_rss_cache["sites"])
+            messages, cache = check_audible(self.external_rss_cache["sites"]["Audible"])
+            self.external_rss_cache["sites"]["Audible"] = cache
+            log(f"Audible: {cache}")
             with open(EXTERNAL_RSS_CACHE, "w") as f:
                 f.writelines(json.dumps({k: {i: c[-250:] for i, c in v.items()} for k, v in self.external_rss_cache.items()}, indent=4))
             for m in messages:
@@ -2159,16 +2167,16 @@ class C4DE_Bot(commands.Bot):
                 await self.report_error(m["url"], type(e), e)
 
         date = m.get('date')
-        template = self.build_citation_template(m, youtube, site_data, archivedate if include_archivedate and not already_archived else None)
+        citation = self.build_citation_template(m, youtube, site_data, archivedate if include_archivedate and not already_archived else None)
 
         if youtube:
             tx = f"Livestream Scheduled for {date}" if m.get('livestream') else "Video"
             t = f"New {tx} on the official {m['site']} YouTube channel"
-            x = re.search(r"\|.*?\|(Star Wars:? )?(.*?) ?&#124; ?(.*?) ?&#124; ?(Disney\+|Star Wars|@?Star ?Wars ?Kids) *}}", template)
+            x = re.search(r"\|.*?\|(Star Wars:? )?(.*?) ?&#124; ?(.*?) ?&#124; ?(Disney\+|Star Wars|@?Star ?Wars ?Kids) *}}", citation)
             skip = (x and x.group(2) in REPOSTS) or f.endswith("Full Episode") or " Full Episode " in f or "Compilation" in f
             if not skip:
-                x = re.search(r"\|.*?\|.*? &#124; (Star Wars:? )?(Episode [IXV]+ ?-? ?)?(.*?)( \(Episode [IXV]+\))? ?&#124; ?(Disney\+|Star Wars|@?Star ?Wars ?Kids|Official Clip) *}}", template)
-                skip = (x and x.group(3) in REPOSTS) or f.endswith("Full Episode") or " Full Episode " in f or "Compilation" in template
+                x = re.search(r"\|.*?\|.*? &#124; (Star Wars:? )?(Episode [IXV]+ ?-? ?)?(.*?)( \(Episode [IXV]+\))? ?&#124; ?(Disney\+|Star Wars|@?Star ?Wars ?Kids|Official Clip) *}}", citation)
+                skip = (x and x.group(3) in REPOSTS) or f.endswith("Full Episode") or " Full Episode " in f or "Compilation" in f
             if skip:
                 date = f"R: {date}"
                 t += " (Repost)"
@@ -2181,7 +2189,7 @@ class C4DE_Bot(commands.Bot):
             t = f"New Article on {s}"
 
         msg = "{0} **{1}:**    {2}\n- <{3}>".format(self.emoji_by_name(site_data["emoji"]), t, f, m["url"])
-        msg += f"\n- `{template}`"
+        msg += f"\n- `{citation}`"
 
         if success:
             msg += f"\n- Wayback Archive Date: {archivedate}"
@@ -2202,7 +2210,7 @@ class C4DE_Bot(commands.Bot):
                     if f in msg.replace("-", "").lower() or f in m["content"].lower():
                         results.append((data["channel"], msg))
 
-        return results, date, template
+        return results, date, citation
 
     @staticmethod
     def build_citation_template(msg: dict, youtube, site_data: dict, archivedate):

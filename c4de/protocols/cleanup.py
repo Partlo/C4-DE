@@ -316,9 +316,11 @@ def is_special_empty(c: Category, cat_name, *expected):
     return False
 
 
-def is_empty_category(c: Category):
-    ci = c.categoryinfo
-    return sum(ci[k] for k in ['files', 'pages']) == 0
+def is_empty_category(c: Category, title):
+    if title.startswith("Template usages with "):
+        ci = c.categoryinfo
+        return sum(ci[k] for k in ['files', 'pages']) == 0
+    return c.isEmptyCategory()
 
 
 def clean_up_archive_categories(site):
@@ -331,7 +333,7 @@ def clean_up_archive_categories(site):
             if c.title() in done or c.title().endswith("/Empty"):
                 continue
             done.append(c.title())
-            if not is_empty_category(c):
+            if not is_empty_category(c, c.title(with_ns=False)):
                 if is_special_empty(c, "Category:Pages with script errors", "Template:RandomStatus"):
                     continue
                 text = mark_as_non_empty(c.get())
@@ -342,7 +344,7 @@ def clean_up_archive_categories(site):
             if c.title() in done or c.title().endswith("/Empty"):
                 continue
             done.append(c.title())
-            if is_empty_category(c):
+            if is_empty_category(c, c.title(with_ns=False)):
                 text = mark_as_empty(c.get())
                 if text != c.get():
                     c.put(text, "Marking as empty")
